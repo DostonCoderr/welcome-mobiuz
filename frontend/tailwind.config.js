@@ -23,7 +23,8 @@ export default {
         gold: '#fbbf24',
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
+        sans: ['"Onest Variable"', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'system-ui', 'sans-serif'],
+        display: ['"Unbounded Variable"', '"Onest Variable"', 'system-ui', 'sans-serif'],
       },
       borderRadius: {
         'xl': '0.75rem',

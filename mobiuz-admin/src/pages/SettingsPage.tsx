@@ -4,10 +4,12 @@ import axios from 'axios';
 import {
   User, Lock, Upload, Star, Save, Shield, UserPlus, Plus, Trash2, Crown, Eye, EyeOff,
   Wand2, Copy, Check, Languages, Keyboard, Mail, Phone, Settings as SettingsIcon, X,
-  KeyRound,
+  RefreshCw, Clock, CheckCircle2, Loader2, AlertTriangle, Link2, Send, ExternalLink,
 } from 'lucide-react';
 import {
+  api,
   getMe, updateProfile, changePassword, getAdmins, createAdmin, deleteAdmin,
+  getBans, removeBan, clearAllBans, type BanEntryInfo,
 } from '../api';
 import PageHeader from '../components/PageHeader';
 import Modal from '../components/ui/Modal';
@@ -27,7 +29,6 @@ const MAX_MB = 5;
 const imgUrl = (img?: string): string => {
   if (!img) return '';
   if (/^(https?:|data:|blob:)/i.test(img)) return img;
-  // Agar rasm manzili allaqachon /uploads/... bo'lsa
   const cleanPath = img.startsWith('/') ? img : `/${img}`;
   return `${API_ORIGIN}${cleanPath}`;
 };
@@ -100,6 +101,43 @@ const T = {
       emailErr: "Email noto'g'ri",
       generate: 'Yaratish',
       empty: 'Hech kim topilmadi',
+      tgLinked: 'Telegram ulangan',
+      tgPending: 'Havola kutilmoqda',
+      tgNone: 'Telegram ulanmagan',
+      link: 'Havola',
+      linkTitle: 'Telegram havolasi',
+    },
+    invite: {
+      title: 'Telegram ulash havolasi',
+      subtitle: (n: string) => `${n} uchun bir martalik havola`,
+      steps: [
+        'Havolani nusxalab, yangi adminga yuboring',
+        'Admin havolani o‘z Telegramida ochadi va START bosadi',
+        'Bot akkauntni avtomatik bog‘laydi, kodlar shu chatga keladi',
+      ],
+      copy: 'Havolani nusxalash',
+      copied: 'Havola nusxalandi',
+      open: 'Telegramda ochish',
+      expires: (d: string) => `Havola ${d} gacha amal qiladi va faqat bir marta ishlaydi.`,
+      warn: 'Havolani faqat shu adminning o‘ziga yuboring: kim ochsa, o‘sha Telegram bog‘lanadi.',
+      noBot: 'Serverda BOT_USERNAME sozlanmagan, havola yaratilmadi. API .env fayliga BOT_USERNAME qo‘shing.',
+      created: 'Yangi havola yaratildi',
+      done: 'Tushundim',
+    },
+    // ✅ YANGI — ban management tarjimalari
+    bans: {
+      title: 'Ban lar',
+      subtitle: "Faol ban lar. Test qilish uchun bu yerdan olib tashlashingiz mumkin. Har 30 sekundda avtomatik yangilanadi.",
+      refresh: 'Yangilash',
+      clearAll: 'Barchasini tozalash',
+      remove: 'Olib tashlash',
+      empty: "Faol ban yo'q. Hammasi yaxshi!",
+      loadError: "Ban lar ro'yxatini yuklab bo'lmadi",
+      removed: 'Ban olib tashlandi',
+      cleared: 'Barcha ban lar tozalandi',
+      left: 'Qolgan',
+      confirmTitle: 'Barcha ban larni tozalash?',
+      confirmText: (n: number) => `${n} ta faol ban olib tashlanadi. Bu amalni qaytarib bo'lmaydi.`,
     },
     shortcuts: {
       title: 'Tezkor tugmalar',
@@ -177,6 +215,43 @@ const T = {
       emailErr: 'Неверный email',
       generate: 'Создать',
       empty: 'Никого не найдено',
+      tgLinked: 'Telegram привязан',
+      tgPending: 'Ожидает ссылку',
+      tgNone: 'Telegram не привязан',
+      link: 'Ссылка',
+      linkTitle: 'Ссылка для Telegram',
+    },
+    invite: {
+      title: 'Ссылка для привязки Telegram',
+      subtitle: (n: string) => `Одноразовая ссылка для ${n}`,
+      steps: [
+        'Скопируйте ссылку и отправьте новому администратору',
+        'Администратор открывает её в своём Telegram и нажимает START',
+        'Бот автоматически привяжет аккаунт, коды будут приходить в этот чат',
+      ],
+      copy: 'Скопировать ссылку',
+      copied: 'Ссылка скопирована',
+      open: 'Открыть в Telegram',
+      expires: (d: string) => `Ссылка действует до ${d} и срабатывает только один раз.`,
+      warn: 'Отправляйте ссылку только этому администратору: привяжется тот Telegram, который её откроет.',
+      noBot: 'На сервере не задан BOT_USERNAME, ссылка не создана. Добавьте BOT_USERNAME в .env API.',
+      created: 'Новая ссылка создана',
+      done: 'Понятно',
+    },
+    // ✅ YANGI — ban management tarjimalari
+    bans: {
+      title: 'Баны',
+      subtitle: 'Активные баны. Для теста можно снять отсюда. Автообновление каждые 30 секунд.',
+      refresh: 'Обновить',
+      clearAll: 'Очистить все',
+      remove: 'Снять',
+      empty: 'Активных банов нет. Всё хорошо!',
+      loadError: 'Не удалось загрузить список банов',
+      removed: 'Бан снят',
+      cleared: 'Все баны очищены',
+      left: 'Осталось',
+      confirmTitle: 'Очистить все баны?',
+      confirmText: (n: number) => `${n} активных банов будут сняты. Действие необратимо.`,
     },
     shortcuts: {
       title: 'Горячие клавиши',
@@ -205,7 +280,6 @@ const genPassword = (len = 14): string => {
   return Array.from(arr, (n) => chars[n % chars.length]).join('');
 };
 
-/** 0 (bo'sh) … 4 (kuchli) */
 const strengthOf = (p: string): number => {
   if (!p) return 0;
   let s = 0;
@@ -218,6 +292,168 @@ const strengthOf = (p: string): number => {
 };
 
 const STRENGTH_COLORS = ['', 'bg-rose-500', 'bg-amber-500', 'bg-sky-500', 'bg-emerald-500'];
+
+// ==================== BAN MANAGEMENT CARD ====================
+
+function BanManagementCard() {
+  const { t: g, lang } = useT();
+  const t = T[lang];
+  const toast = useToast();
+
+  const [bans, setBans] = useState<BanEntryInfo[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [clearing, setClearing] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await getBans();
+      setBans(Array.isArray(data) ? data : []);
+    } catch {
+      toast.error(t.bans.loadError);
+    } finally {
+      setLoading(false);
+    }
+  }, [toast, t.bans.loadError]);
+
+  useEffect(() => {
+    load();
+    const id = window.setInterval(load, 30_000);
+    return () => window.clearInterval(id);
+  }, [load]);
+
+  const handleRemove = async (key: string) => {
+    setRemoving(key);
+    try {
+      await removeBan(key);
+      toast.success(t.bans.removed);
+      load();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || g.common.saveError);
+    } finally {
+      setRemoving(null);
+    }
+  };
+
+  const handleClearAll = async () => {
+    setClearing(true);
+    try {
+      const res = await clearAllBans();
+      toast.success(res.message || t.bans.cleared);
+      setConfirmClear(false);
+      load();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || g.common.saveError);
+    } finally {
+      setClearing(false);
+    }
+  };
+
+  const fmtTime = (sec: number): string => {
+    if (sec >= 3600) {
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      return lang === 'ru' ? `${h} ч ${m} мин` : `${h} soat ${m} daq`;
+    }
+    if (sec >= 60) {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return lang === 'ru' ? `${m} мин ${s} сек` : `${m} daq ${s} sek`;
+    }
+    return lang === 'ru' ? `${sec} сек` : `${sec} sek`;
+  };
+
+  return (
+    <SpotlightCard className="p-6">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <h3 className="flex items-center gap-2 font-extrabold text-white">
+          <Shield className="h-5 w-5 text-rose-400" />
+          {t.bans.title}
+          <span className="badge bg-rose-500/15 text-rose-400">{bans.length}</span>
+        </h3>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={load} disabled={loading} className="btn btn-ghost">
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            {t.bans.refresh}
+          </button>
+          {bans.length > 0 && (
+            <button
+              onClick={() => setConfirmClear(true)}
+              className="btn btn-danger"
+              disabled={clearing}
+            >
+              <Trash2 className="h-4 w-4" />
+              {t.bans.clearAll}
+            </button>
+          )}
+        </div>
+      </div>
+
+      <p className="mb-4 text-xs text-zinc-500">{t.bans.subtitle}</p>
+
+      {loading && bans.length === 0 ? (
+        <div className="py-8 text-center">
+          <Loader2 className="mx-auto h-6 w-6 animate-spin text-zinc-500" />
+        </div>
+      ) : bans.length === 0 ? (
+        <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-6 text-center">
+          <CheckCircle2 className="mx-auto mb-2 h-8 w-8 text-emerald-400" />
+          <p className="text-sm font-semibold text-emerald-300">{t.bans.empty}</p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {bans.map((b) => (
+            <div
+              key={b.key}
+              className="flex flex-wrap items-center gap-3 rounded-2xl border border-rose-500/20 bg-rose-500/[0.04] p-4"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-2 truncate font-mono text-sm font-bold text-white">
+                  <span className="rounded bg-rose-500/20 px-2 py-0.5 text-xs text-rose-300">
+                    {b.ip}
+                  </span>
+                  {b.identifier && b.identifier !== 'noemail' && (
+                    <span className="truncate text-zinc-300">{b.identifier}</span>
+                  )}
+                </p>
+                <p className="mt-1 text-xs text-zinc-500">
+                  <Clock className="mr-1 inline h-3 w-3" />
+                  {t.bans.left}: <span className="font-bold text-rose-300">{fmtTime(b.leftSec)}</span>
+                </p>
+              </div>
+              <button
+                onClick={() => handleRemove(b.key)}
+                disabled={removing === b.key}
+                className="btn btn-ghost shrink-0 !text-rose-400 hover:!bg-rose-500/10"
+                title={t.bans.remove}
+              >
+                {removing === b.key ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <X className="h-4 w-4" />
+                )}
+                {t.bans.remove}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={confirmClear}
+        loading={clearing}
+        title={t.bans.confirmTitle}
+        message={t.bans.confirmText(bans.length)}
+        onConfirm={handleClearAll}
+        onCancel={() => setConfirmClear(false)}
+      />
+    </SpotlightCard>
+  );
+}
+
+// ==================== SETTINGS PAGE ====================
 
 export default function SettingsPage() {
   const { t: g, lang, setLang } = useT();
@@ -255,9 +491,10 @@ export default function SettingsPage() {
   const [delAdmin, setDelAdmin] = useState<any | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-
-  const [inviteCode, setInviteCode] = useState<string | null>(null);
-  const [showInviteModal, setShowInviteModal] = useState(false);
+  // Telegram ulash havolasi (faqat yaratilgan paytda ko'rinadi)
+  const [invite, setInvite] = useState<{ link: string | null; name: string; expires?: string } | null>(null);
+  const [inviteCopied, setInviteCopied] = useState(false);
+  const [issuing, setIssuing] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -386,40 +623,38 @@ export default function SettingsPage() {
     setAdminOpen(true);
   };
 
- const submitAdmin = async (ev: FormEvent) => {
-  ev.preventDefault();
-  const e: Record<string, string> = {};
-  if (!adminForm.name.trim()) e.name = g.common.required;
-  if (!EMAIL_RE.test(adminForm.email.trim())) e.email = t.admins.emailErr;
-  if (adminForm.password.length < 8) e.password = t.security.short;
-  setAdminErrs(e);
-  if (Object.keys(e).length) return;
+  const submitAdmin = async (ev: FormEvent) => {
+    ev.preventDefault();
+    const e: Record<string, string> = {};
+    if (!adminForm.name.trim()) e.name = g.common.required;
+    if (!EMAIL_RE.test(adminForm.email.trim())) e.email = t.admins.emailErr;
+    if (adminForm.password.length < 8) e.password = t.security.short;
+    setAdminErrs(e);
+    if (Object.keys(e).length) return;
 
-  setSavingAdmin(true);
-  try {
-    // ⚡ API'dan qaytgan javobni ushlab olamiz
-    const res = await createAdmin({
-      ...adminForm,
-      email: adminForm.email.trim(),
-      name: adminForm.name.trim(),
-    });
+    setSavingAdmin(true);
+    try {
+      const res = await createAdmin({
+        ...adminForm,
+        email: adminForm.email.trim(),
+        name: adminForm.name.trim(),
+      });
 
-    toast.success(t.admins.added);
-    setAdminOpen(false);
+      toast.success(t.admins.added);
+      setAdminOpen(false);
 
-    // ⚡ Agar API taklif kodi qaytargan bo'lsa, modalni ochamiz
-    if (res && res.invite_code) {
-      setInviteCode(res.invite_code);
-      setShowInviteModal(true);
+      if (res && 'invite_link' in res) {
+        setInviteCopied(false);
+        setInvite({ link: res.invite_link, name: res.name || adminForm.name, expires: res.invite_expires });
+      }
+
+      load();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || g.common.saveError);
+    } finally {
+      setSavingAdmin(false);
     }
-
-    load();
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || g.common.saveError);
-  } finally {
-    setSavingAdmin(false);
-  }
-};
+  };
 
   const confirmDeleteAdmin = async () => {
     if (!delAdmin) return;
@@ -433,6 +668,31 @@ export default function SettingsPage() {
       toast.error(err?.response?.data?.error || g.common.deleteError);
     } finally {
       setDeleting(false);
+    }
+  };
+
+  // Mavjud admin uchun yangi havola (eskisi bekor bo'ladi)
+  const issueInvite = async (a: any) => {
+    setIssuing(idOf(a));
+    try {
+      const { data } = await api.post(`/auth/users/${idOf(a)}/invite`);
+      setInviteCopied(false);
+      setInvite({ link: data.invite_link, name: data.name || a.name, expires: data.invite_expires });
+      toast.success(t.invite.created);
+      load();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || g.common.saveError);
+    } finally {
+      setIssuing(null);
+    }
+  };
+
+  const copyInvite = async () => {
+    if (!invite?.link) return;
+    if (await copyText(invite.link)) {
+      setInviteCopied(true);
+      toast.success(t.invite.copied);
+      setTimeout(() => setInviteCopied(false), 2000);
     }
   };
 
@@ -670,6 +930,14 @@ export default function SettingsPage() {
                           {mine && <span className="badge bg-[#ff2b3a]/20 text-[#ff6b75]">{t.admins.you}</span>}
                         </p>
                         <p className="truncate text-xs text-zinc-500">{a.email}</p>
+                        <p
+                          className={`mt-1 inline-flex items-center gap-1 text-[11px] font-bold ${
+                            a.telegram_linked ? 'text-emerald-500' : a.invite_pending ? 'text-amber-500' : 'text-rose-500'
+                          }`}
+                        >
+                          <Send className="h-3 w-3" />
+                          {a.telegram_linked ? t.admins.tgLinked : a.invite_pending ? t.admins.tgPending : t.admins.tgNone}
+                        </p>
                       </div>
                       <span className={`badge ${a.role === 'admin' ? 'bg-amber-500/15 text-amber-400' : 'bg-sky-500/15 text-sky-400'}`}>
                         {a.role === 'admin' ? <Crown className="h-3 w-3" /> : null}
@@ -679,6 +947,18 @@ export default function SettingsPage() {
                         <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
                         {Number(a.rating ?? 5).toFixed(1)}
                       </span>
+                      {isAdmin && (
+                        <button
+                          onClick={() => issueInvite(a)}
+                          disabled={issuing === idOf(a)}
+                          title={t.admins.linkTitle}
+                          className={`rounded-lg p-2 transition ${
+                            a.telegram_linked ? 'text-zinc-500 hover:bg-white/5 hover:text-white' : 'text-sky-500 hover:bg-sky-500/10'
+                          }`}
+                        >
+                          {issuing === idOf(a) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
+                        </button>
+                      )}
                       {isAdmin && !mine && (
                         <button onClick={() => setDelAdmin(a)} title={g.common.delete} className="rounded-lg p-2 text-rose-400 hover:bg-rose-500/10">
                           <Trash2 className="h-4 w-4" />
@@ -690,6 +970,9 @@ export default function SettingsPage() {
               </div>
             )}
           </SpotlightCard>
+
+          {/* ============ BAN MANAGEMENT (faqat admin) ============ */}
+          {isAdmin && <BanManagementCard />}
         </div>
       )}
 
@@ -816,35 +1099,71 @@ export default function SettingsPage() {
         onCancel={() => setDelAdmin(null)}
       />
 
-
-
-      {/* ============ TAKLIF KODINI KO'RSATISH ============ */}
+      {/* ============ TELEGRAM ULASH HAVOLASI ============ */}
       <Modal
-        open={showInviteModal}
-        onClose={() => setShowInviteModal(false)}
-        title="Taklif kodi yaratildi!"
-        icon={KeyRound}
+        open={!!invite}
+        onClose={() => setInvite(null)}
+        title={t.invite.title}
+        subtitle={invite ? t.invite.subtitle(invite.name) : ''}
+        icon={Send}
         footer={
-          <button onClick={() => setShowInviteModal(false)} className="btn btn-primary w-full">
-            Tushundim
+          <button onClick={() => setInvite(null)} className="btn btn-primary w-full">
+            {t.invite.done}
           </button>
         }
       >
-        <div className="text-center space-y-4">
-          <p className="text-sm text-zinc-400">
-            Yangi HR ni botga ulash uchun quyidagi kodni bering:
-          </p>
-          <div className="bg-white/[0.05] p-6 rounded-2xl border border-white/10">
-            <p className="text-4xl font-black text-[#ff6b75] tracking-widest font-mono">
-              {inviteCode}
+        {invite && (
+          invite.link ? (
+            <div className="space-y-4">
+              <ol className="space-y-2">
+                {t.invite.steps.map((step, i) => (
+                  <li key={i} className="flex items-start gap-3 rounded-xl bg-white/[0.04] p-3 text-sm text-zinc-300">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#ff2b3a] text-xs font-black text-white">
+                      {i + 1}
+                    </span>
+                    {step}
+                  </li>
+                ))}
+              </ol>
+
+              <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
+                <p className="break-all font-mono text-xs leading-5 text-zinc-300">{invite.link}</p>
+              </div>
+
+              <div className="grid gap-2 sm:grid-cols-2">
+                <button onClick={copyInvite} className="btn btn-primary justify-center">
+                  {inviteCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                  {inviteCopied ? t.invite.copied : t.invite.copy}
+                </button>
+                <a href={invite.link} target="_blank" rel="noreferrer" className="btn btn-ghost justify-center">
+                  <ExternalLink className="h-4 w-4" />
+                  {t.invite.open}
+                </a>
+              </div>
+
+              <p className="flex items-start gap-2 text-xs text-zinc-500">
+                <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                {t.invite.expires(
+                  invite.expires
+                    ? new Date(invite.expires).toLocaleString(lang === 'ru' ? 'ru-RU' : 'uz-UZ', {
+                        day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+                      })
+                    : '24h',
+                )}
+              </p>
+              <p className="flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-3 text-xs font-semibold text-amber-600">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                {t.invite.warn}
+              </p>
+            </div>
+          ) : (
+            <p className="flex items-start gap-2 rounded-xl border border-rose-500/25 bg-rose-500/[0.06] p-4 text-sm font-semibold text-rose-500">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              {t.invite.noBot}
             </p>
-          </div>
-          <p className="text-xs text-zinc-500">
-            Bu kod 24 soat amal qiladi. HR botga kirib, "Men adminman" tugmasini bosgach, shu kodni kiritishi kerak.
-          </p>
-        </div>
+          )
+        )}
       </Modal>
     </div>
-
   );
 }

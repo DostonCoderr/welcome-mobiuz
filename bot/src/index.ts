@@ -9,14 +9,14 @@ import {
   getEmployeeByPassport,
   saveTelegramId,
   saveLanguage,
+  bindAdminTelegram,
 } from './helpers';
 
 dotenv.config();
 
 const BOT_TOKEN = process.env.BOT_TOKEN!;
-const WEBAPP_URL = process.env.WEBAPP_URL || 'http://localhost:5173';
+const WEBAPP_URL = process.env.WEBAPP_URL || 'http://localhost:5172';
 const ADMIN_PANEL_URL = process.env.ADMIN_PANEL_URL || 'http://localhost:5173';
-const API_URL = process.env.API_URL || 'http://localhost:5000/api';
 const HR_PHONE = process.env.HR_PHONE || '+998 XX XXX XX XX';
 
 if (!BOT_TOKEN) {
@@ -72,8 +72,10 @@ const sanitizeInput = (input: string): string => {
 };
 
 // ==================== STATE ====================
+// Xodim oqimi: til -> passport -> tug'ilgan sana -> done
+// Admin oqimi menyuda YO'Q: admin faqat admin paneldan berilgan havola orqali ulanadi
 interface UserState {
-  step: 'choose_role' | 'passport' | 'birthdate' | 'done' | 'awaiting_admin_code';
+  step: 'passport' | 'birthdate' | 'done';
   lang: Lang;
   attempts: number;
   passport?: string;
@@ -86,8 +88,7 @@ const MAX_ATTEMPTS = 3;
 const guessLang = (ctx: Context): Lang =>
   ctx.from?.language_code?.startsWith('ru') ? 'ru' : 'uz';
 
-const buildWebAppUrl = (docId: string, lang: string) =>
-  `${WEBAPP_URL}/?token=${Buffer.from(`${docId}:${Date.now()}`).toString('base64')}&lang=${lang}`;
+const buildWebAppUrl = (_docId: string, lang: string) => `${WEBAPP_URL}/?lang=${lang}`;
 
 async function resolveState(ctx: Context): Promise<UserState | undefined> {
   const tgId = ctx.from!.id;
@@ -113,126 +114,181 @@ const langKeyboard = () =>
   ]);
 
 const cancelKeyboard = (lang: Lang) =>
-  Markup.inlineKeyboard([[Markup.button.callback(translations[lang].btnCancel, 'cancel')]]);
+  Markup.inlineKeyboard([
+    [Markup.button.callback(translations[lang].btnCancel, 'cancel')],
+  ]);
 
+// Asosiy menyu: WebApp, yordam va tilni almashtirish
 const mainKeyboard = (lang: Lang, docId: string) => {
   const t = translations[lang];
-  return Markup.keyboard([
+
+  return Markup.inlineKeyboard([
     [Markup.button.webApp(t.btnOpen, buildWebAppUrl(docId, lang))],
-    [t.btnHelp, t.btnLang],
-  ]).resize();
+    [
+      Markup.button.callback(t.btnHelp, 'show_help'),
+      Markup.button.callback(t.btnLang, 'show_lang'),
+    ],
+  ]);
 };
+
+// Menyudan til almashtirish callbacklari start_lang_* emas, lang_* handlerga boradi
+const menuLangKeyboard = () =>
+  Markup.inlineKeyboard([
+    [
+      Markup.button.callback('🇺🇿 O\'zbekcha', 'lang_uz'),
+      Markup.button.callback('🇷🇺 Русский', 'lang_ru'),
+    ],
+  ]);
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// ==================== ADMIN ULANISHI (deep link) ====================
+// Admin paneldagi havola: https://t.me/<bot>?start=adm_<token>
+const ADMIN_TEXT = {
+  uz: {
+    checking: '🔐 Havola tekshirilmoqda…',
+    ok: (name: string, role: string) =>
+      `✅ <b>Telegram admin akkauntga bog'landi!</b>\n\n` +
+      `┌ 👤 <b>${esc(name)}</b>\n` +
+      `└ 🛡️ Rol: <b>${role === 'admin' ? 'Admin' : 'HR'}</b>\n\n` +
+      `Endi admin panelga kiring. Kirish va parolni tiklash kodlari shu chatga keladi.`,
+    invalid:
+      `❌ <b>Havola yaroqsiz yoki muddati o'tgan</b>\n\n` +
+      `Havola 24 soat amal qiladi va faqat bir marta ishlaydi.\n` +
+      `Administratordan yangi havola so'rang.`,
+    taken:
+      `⚠️ <b>Bu Telegram akkaunt boshqa adminga bog'langan</b>\n\n` +
+      `Boshqa akkaunt bilan oching yoki administratorga murojaat qiling.`,
+    tooMany: `⛔ Juda ko'p urinish. 15 daqiqadan keyin qayta urinib ko'ring.`,
+    error: `⚠️ Serverga ulanib bo'lmadi. Birozdan keyin havolani qayta oching.`,
+    openPanel: '🖥 Admin panelni ochish',
+    legacy:
+      `ℹ️ Admin akkauntni ulash endi faqat havola orqali.\n\n` +
+      `Admin panelda <b>Sozlamalar → Adminlar</b> bo'limidan havola oling va uni Telegramda oching.`,
+  },
+  ru: {
+    checking: '🔐 Проверяем ссылку…',
+    ok: (name: string, role: string) =>
+      `✅ <b>Telegram привязан к админ-аккаунту!</b>\n\n` +
+      `┌ 👤 <b>${esc(name)}</b>\n` +
+      `└ 🛡️ Роль: <b>${role === 'admin' ? 'Админ' : 'HR'}</b>\n\n` +
+      `Теперь войдите в админ-панель. Коды входа и восстановления пароля будут приходить в этот чат.`,
+    invalid:
+      `❌ <b>Ссылка недействительна или устарела</b>\n\n` +
+      `Ссылка действует 24 часа и только один раз.\n` +
+      `Попросите администратора создать новую.`,
+    taken:
+      `⚠️ <b>Этот Telegram уже привязан к другому администратору</b>\n\n` +
+      `Откройте ссылку с другого аккаунта или обратитесь к администратору.`,
+    tooMany: `⛔ Слишком много попыток. Повторите через 15 минут.`,
+    error: `⚠️ Не удалось связаться с сервером. Откройте ссылку ещё раз чуть позже.`,
+    openPanel: '🖥 Открыть админ-панель',
+    legacy:
+      `ℹ️ Привязка админ-аккаунта теперь только по ссылке.\n\n` +
+      `Получите ссылку в админ-панели: <b>Настройки → Администраторы</b> и откройте её в Telegram.`,
+  },
+};
+
+// Telegram faqat https havolani tugma sifatida qabul qiladi (localhost emas)
+const panelKeyboard = (lang: Lang) =>
+  /^https:\/\//.test(ADMIN_PANEL_URL)
+    ? Markup.inlineKeyboard([[Markup.button.url(ADMIN_TEXT[lang].openPanel, ADMIN_PANEL_URL)]])
+    : undefined;
+
+async function handleAdminLink(ctx: Context, token: string) {
+  const tgId = ctx.from!.id;
+  const lang = guessLang(ctx);
+  const a = ADMIN_TEXT[lang];
+
+  const wait = await ctx.reply(a.checking);
+  const r = await bindAdminTelegram(token, tgId);
+  await ctx.deleteMessage(wait.message_id).catch(() => { });
+
+  if (r.status === 200) {
+    const kb = panelKeyboard(lang);
+    const text = a.ok(r.data?.name || '', r.data?.role || 'hr') +
+      (kb ? '' : `\n\n👉 ${esc(ADMIN_PANEL_URL)}`);
+    return ctx.reply(text, kb ? { ...HTML, ...kb } : HTML);
+  }
+  if (r.status === 404 || r.status === 400) return ctx.reply(a.invalid, HTML);
+  if (r.status === 409) return ctx.reply(a.taken, HTML);
+  if (r.status === 429) return ctx.reply(a.tooMany, HTML);
+  return ctx.reply(a.error, HTML);
+}
 
 // ==================== /start ====================
 bot.start(async (ctx) => {
   const tgId = ctx.from.id;
-  const name = ctx.from.first_name || '';
+  const name = esc(ctx.from.first_name || '');
+
+  // /start adm_<token> -> admin ulanishi (xodim oqimiga tegmaydi)
+  const payload = String((ctx as any).payload ?? ctx.message.text.split(' ')[1] ?? '').trim();
+  if (payload.startsWith('adm_')) {
+    return handleAdminLink(ctx, payload.slice(4));
+  }
 
   states.delete(tgId);
   clearSecurityRecord(tgId);
 
-  // Rasmni yuborish (agar URL bo'lsa)
-  const logoUrl = 'https://welcome-mobi.uz/logo.png'; // <-- O'zingizning rasm havolangiz
-  
-  try {
-    await ctx.replyWithPhoto(logoUrl, {
-      caption: `👋 <b>Assalomu alaykum, ${name}!</b>\n\n` +
-               `<b>Mobiuz Welcome Book</b> — yangi xodimlar uchun qo'llanma.`,
-      parse_mode: 'HTML'
-    });
-    
-    await new Promise(resolve => setTimeout(resolve, 1000));
+  // Eski reply-klaviatura (Открыть книгу / Помощь / Язык) qolgan bo'lsa, olib tashlaymiz
+  const tmp = await ctx.reply('⏳', Markup.removeKeyboard());
+  await ctx.deleteMessage(tmp.message_id).catch(() => { });
 
-    await ctx.reply(
-      `Davom etish uchun iltimos, tilni tanlang:`,
-      {
-        ...HTML,
-        ...langKeyboard(),
-      }
-    );
-  } catch (error) {
-    await ctx.reply(
-      `👋 <b>Assalomu alaykum, ${name}!</b>\n\n` +
-      `<b>Mobiuz Welcome Book</b> — yangi xodimlar uchun qo'llanma.\n\n` +
-      `Davom etish uchun iltimos, tilni tanlang:`,
-      {
-        ...HTML,
-        ...langKeyboard(),
-      }
-    );
+  const caption =
+    `👋 <b>Assalomu alaykum, ${name}!</b>\n\n` +
+    `<b>Mobiuz Welcome Book</b> — yangi xodimlar uchun qo'llanma.\n\n` +
+    `Davom etish uchun tilni tanlang · Выберите язык:`;
+
+  try {
+    await ctx.replyWithPhoto('https://welcome-mobi.uz/logo.png', {
+      caption,
+      parse_mode: 'HTML',
+      ...langKeyboard(),
+    });
+  } catch {
+    await ctx.reply(caption, { ...HTML, ...langKeyboard() });
   }
 });
 
-// ==================== TIL TANLASH (START) ====================
-bot.action(/^start_lang_(uz|ru)$/, async (ctx) => {
-  const lang = ctx.match[1] as Lang;
-  const tgId = ctx.from.id;
-  await ctx.answerCbQuery();
-  await ctx.deleteMessage().catch(() => {});
-
-  states.set(tgId, { step: 'choose_role', lang, attempts: 0 });
-
-  const msg = lang === 'uz'
-    ? `👋 <b>Assalomu alaykum!</b>\n\nIltimos, tizimga qanday maqsadda kirganingizni tanlang:\n\n`
-    : `👋 <b>Здравствуйте!</b>\n\nПожалуйста, выберите цель входа в систему:\n\n`;
-
-  const btnEmployee = lang === 'uz' ? '👤 Men xodimman' : '👤 Я сотрудник';
-  const btnAdmin = lang === 'uz' ? '🛡️ Men adminman' : '🛡️ Я админ';
-
-  await ctx.reply(msg, {
-    ...HTML,
-    ...Markup.inlineKeyboard([
-      [Markup.button.callback(btnEmployee, 'role_employee')],
-      [Markup.button.callback(btnAdmin, 'role_admin')],
-    ]),
-  });
-});
-
-// ==================== ROL TANLASH ====================
-bot.action('role_employee', async (ctx) => {
-  await ctx.answerCbQuery();
-  await ctx.deleteMessage().catch(() => {});
-
-  const state = states.get(ctx.from.id);
-  const lang = state?.lang || guessLang(ctx);
-  const tgId = ctx.from.id;
+// ==================== TIL TANLASH (START) -> to'g'ridan-to'g'ri xodim oqimi ====================
+async function startEmployeeFlow(ctx: Context, lang: Lang) {
+  const tgId = ctx.from!.id;
 
   const existing = await getEmployeeByTelegramId(tgId);
   if (existing) {
     states.set(tgId, { step: 'done', lang, attempts: 0, docId: existing.documentId });
-    return ctx.reply(translations[lang].welcomeBack(ctx.from.first_name || ''), {
+    return ctx.reply(translations[lang].welcomeBack(esc(ctx.from!.first_name || '')), {
       ...HTML,
       ...mainKeyboard(lang, existing.documentId),
     });
   }
 
   states.set(tgId, { step: 'passport', lang, attempts: 0 });
-  await ctx.reply(
+  return ctx.reply(
     `${translations[lang].startAuth}\n\n${translations[lang].stepPassport()}`,
     { ...HTML, ...cancelKeyboard(lang) }
   );
+}
+
+bot.action(/^start_lang_(uz|ru)$/, async (ctx) => {
+  const lang = ctx.match[1] as Lang;
+  await ctx.answerCbQuery();
+  await ctx.deleteMessage().catch(() => { });
+  return startEmployeeFlow(ctx, lang);
+});
+
+// Eski xabarlardagi "Men xodimman / Men adminman" tugmalari bosilsa
+bot.action('role_employee', async (ctx) => {
+  await ctx.answerCbQuery();
+  await ctx.deleteMessage().catch(() => { });
+  return startEmployeeFlow(ctx, states.get(ctx.from.id)?.lang || guessLang(ctx));
 });
 
 bot.action('role_admin', async (ctx) => {
   await ctx.answerCbQuery();
-  await ctx.deleteMessage().catch(() => {});
-
-  const state = states.get(ctx.from.id);
-  const lang = state?.lang || guessLang(ctx);
-  const tgId = ctx.from.id;
-
-  // ⚡ HR dan taklif kodini so'raymiz
-  states.set(tgId, { step: 'awaiting_admin_code', lang, attempts: 0 });
-
-  const msg = lang === 'uz'
-    ? `🛡️ <b>Admin Panel</b>\n\n` +
-      `Tizimga ulanish uchun sizga <b>maxsus taklif kodi</b> berilgan bo'lishi kerak.\n\n` +
-      `Iltimos, shu kodni kiriting (masalan: <code>HR7890</code>):`
-    : `🛡️ <b>Админ Панель</b>\n\n` +
-      `Для подключения к системе у вас должен быть <b>специальный код приглашения</b>.\n\n` +
-      `Пожалуйста, введите этот код (например: <code>HR7890</code>):`;
-
-  await ctx.reply(msg, HTML);
+  await ctx.deleteMessage().catch(() => { });
+  const lang = states.get(ctx.from.id)?.lang || guessLang(ctx);
+  return ctx.reply(ADMIN_TEXT[lang].legacy, HTML);
 });
 
 // ==================== /help, /language ====================
@@ -245,8 +301,22 @@ const showHelp = async (ctx: Context) => {
 const showLanguage = async (ctx: Context) => {
   const state = await resolveState(ctx);
   const lang = state?.lang ?? guessLang(ctx);
-  return ctx.reply(translations[lang].langPick, { ...HTML, ...langKeyboard() });
+
+  return ctx.reply(translations[lang].langPick, {
+    ...HTML,
+    ...menuLangKeyboard(),
+  });
 };
+
+bot.action('show_help', async (ctx) => {
+  await ctx.answerCbQuery();
+  return showHelp(ctx);
+});
+
+bot.action('show_lang', async (ctx) => {
+  await ctx.answerCbQuery();
+  return showLanguage(ctx);
+});
 
 bot.command('help', showHelp);
 bot.command('language', showLanguage);
@@ -268,7 +338,7 @@ bot.action(/^lang_(uz|ru)$/, async (ctx) => {
     states.set(tgId, state);
     saveLanguage(state.docId, lang);
 
-    await ctx.deleteMessage().catch(() => {});
+    await ctx.deleteMessage().catch(() => { });
     return ctx.reply(t.langChanged, { ...HTML, ...mainKeyboard(lang, state.docId) });
   }
 
@@ -285,7 +355,7 @@ bot.action('cancel', async (ctx) => {
   const lang = state?.lang ?? guessLang(ctx);
   states.delete(ctx.from.id);
   await ctx.answerCbQuery();
-  await ctx.editMessageText(translations[lang].cancelled).catch(() => {});
+  await ctx.editMessageText(translations[lang].cancelled).catch(() => { });
 });
 
 // ==================== MATN (TASDIQLASH OQIMI) ====================
@@ -298,45 +368,6 @@ bot.on('text', async (ctx) => {
   if (state.step === 'done') return;
 
   const t = translations[state.lang];
-
-  // ⚡ AGAR HR TAKLIF KODINI YUBORGAN BO'LSA
-  if (state.step === 'awaiting_admin_code') {
-    const inviteCode = sanitizeInput(text).toUpperCase();
-
-    try {
-      const res = await fetch(`${API_URL}/auth/bind-telegram`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-bot-secret': process.env.BOT_SECRET || '', },
-        body: JSON.stringify({ invite_code: inviteCode, telegram_id: tgId }),
-      });
-
-      if (!res.ok) {
-        const err = await res.json();
-        return ctx.reply(
-          `❌ <b>Xatolik:</b> ${err.error || 'Taklif kodi topilmadi'}`,
-          HTML
-        );
-      }
-
-      // Muvaffaqiyatli!
-      states.set(tgId, { step: 'done', lang: state.lang, attempts: 0 });
-
-      const successMsg = state.lang === 'uz'
-        ? `✅ <b>Telegram ID ingiz muvaffaqiyatli bog'landi!</b>\n\n` +
-          `Endi Admin Panelga o'tib, email va parolingizni kiritishingiz mumkin:\n` +
-          `👉 ${ADMIN_PANEL_URL}\n\n` +
-          `<i>Tizim sizning Telegramingizga tasdiqlash kodini yuboradi.</i>`
-        : `✅ <b>Ваш Telegram ID успешно привязан!</b>\n\n` +
-          `Теперь перейдите в Admin Panel и введите email и пароль:\n` +
-          `👉 ${ADMIN_PANEL_URL}\n\n` +
-          `<i>Система отправит вам код подтверждения в Telegram.</i>`;
-
-      await ctx.reply(successMsg, HTML);
-      return;
-    } catch (error) {
-      return ctx.reply(`❌ Serverga ulanib bo'lmadi. Keyinroq urinib ko'ring.`, HTML);
-    }
-  }
 
   // ---------- 1-qadam: PASSPORT ----------
   if (state.step === 'passport') {
@@ -405,8 +436,19 @@ bot.on('text', async (ctx) => {
       return ctx.reply(t.notFound(HR_PHONE), HTML);
     }
 
+    if (employee.telegram_id && String(employee.telegram_id) !== String(tgId)) {
+      registerFailedAttempt(tgId);
+      states.delete(tgId);
+      return ctx.reply(t.notFound(HR_PHONE), HTML);
+    }
+
     clearSecurityRecord(tgId);
-    await saveTelegramId(employee.documentId, tgId);
+
+    const saved = await saveTelegramId(employee.documentId, tgId);
+    if (!saved) {
+      states.delete(tgId);
+      return ctx.reply(t.error(HR_PHONE), HTML);
+    }
     saveLanguage(employee.documentId, state.lang);
 
     const fullEmployee = await getEmployeeByTelegramId(tgId);
@@ -434,7 +476,7 @@ bot.catch(async (err, ctx) => {
   try {
     const lang = states.get(ctx.from?.id ?? 0)?.lang ?? guessLang(ctx);
     await ctx.reply(translations[lang].error(HR_PHONE), HTML);
-  } catch {}
+  } catch { }
 });
 
 // ==================== LAUNCH ====================

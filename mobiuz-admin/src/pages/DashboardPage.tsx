@@ -7,11 +7,12 @@ import {
   Plus, RefreshCw, Activity, Server, Search, Download, Send, Command as CommandIcon,
   Sparkles, Snowflake, Inbox, CheckCircle2, Zap, Cake, Layers, XCircle, SlidersHorizontal,
  Settings as SettingsIcon, ChevronRight, RotateCcw,
+  ClipboardList, AlertTriangle, ShieldCheck, ShieldAlert, Crown, TrendingUp, TrendingDown, ArrowRight,
   type LucideIcon,
 } from 'lucide-react';
 import {
   getEmployees, getSections, getBanners, getDepartments, getPositions, getFeedbacks,
-  getNotifications,
+  getNotifications, getAdaptationSurveys, getAdaptationReport, getAdmins,
 } from '../api';
 import SpotlightCard from '../components/SpotlightCard';
 import StatCard, { type Accent } from '../components/StatCard';
@@ -55,6 +56,29 @@ const T = {
       inactiveSections: (n: number) => `${n} ta maqola nofaol`,
       inactiveBanners: (n: number) => `${n} ta banner nofaol`,
       bdayToday: (n: number) => `Bugun ${n} xodimning tug'ilgan kuni`,
+      adaptRisk: (n: number) => `${n} xodim adaptatsiyada qiynalmoqda`,
+      adminNoTg: (n: number) => `${n} admin Telegramga ulanmagan`,
+    },
+    hero: {
+      newWeek: (n: number) => `+${n} xodim bu hafta`,
+      fbWeek: (n: number) => `${n} fikr bu hafta`,
+      vsPrev: (p: number) => `${p > 0 ? '+' : ''}${p}% o'tgan haftaga`,
+    },
+    adapt: {
+      title: 'Adaptatsiya so‘rovnomasi',
+      sub: 'Yangi xodimlar qanday moslashmoqda',
+      active: 'Faol', completed: 'Yakunlangan', inProgress: 'Jarayonda', risk: 'Diqqat talab',
+      rate: 'Javob berish', overall: 'Umumiy ball',
+      blocks: { organization: 'Tashkilotni tushunish', team: 'Jamoadagi hamkorlik', work: 'O‘z ishini tushunish' },
+      results: 'Natijalarni ko‘rish', all: 'Barcha so‘rovnomalar',
+      empty: 'Hali so‘rovnoma yo‘q', emptyText: 'TZ shablonidan 35 ta fikrli so‘rovnomani bir bosishda yarating.',
+      create: 'So‘rovnoma yaratish', noAnswers: 'Hali yakunlangan javob yo‘q',
+      legend: '1–7 shkala · 4 dan past — diqqat',
+    },
+    admins: {
+      title: 'Adminlar', sub: 'Kirish va Telegram himoyasi',
+      admin: 'Admin', hr: 'HR', linked: 'Telegram ulangan', notLinked: 'Ulanmagan', pending: 'Havola kutilmoqda',
+      allSafe: 'Barcha adminlar Telegramga ulangan', manage: 'Boshqarish', total: 'jami',
     },
     weekly: { title: 'Oxirgi 7 kun', sub: 'Yangi xodimlar va fikrlar', employees: 'Xodimlar', feedbacks: 'Fikrlar', days: ['Yak', 'Dush', 'Sesh', 'Chor', 'Pay', 'Jum', 'Shan'] },
     charts: {
@@ -107,6 +131,7 @@ const T = {
         bot: 'Botga ulanish', attention: 'Diqqat talab qiladi', weekly: 'Oxirgi 7 kun',
         charts: 'Diagrammalar', coverage: 'Lavozimlar qamrovi', birthdays: "Tug'ilgan kunlar",
         activity: "So'nggi harakatlar", search: 'Xodimni topish', quick: 'Tezkor amallar', status: 'Tizim holati',
+        adaptation: 'Adaptatsiya so‘rovnomasi', admins: 'Adminlar',
       },
     },
     csv: {
@@ -114,6 +139,7 @@ const T = {
       telegram: 'Telegram', linked: 'Ulangan', notLinked: 'Ulanmagan', rating: 'Baho', category: 'Kategoriya',
       comment: 'Izoh', read: "O'qilgan", date: 'Sana', yes: 'Ha', no: "Yo'q", metric: "Ko'rsatkich", value: 'Qiymat',
       linkedPct: 'Botga ulanish (%)', avg: "O'rtacha baho", unread: "O'qilmagan fikrlar", bdays: "30 kunda tug'ilganlar", attention: 'Diqqat talab qiladigan masalalar',
+      adaptDone: 'Adaptatsiya: yakunlangan', adaptRisk: 'Adaptatsiya: diqqat talab', adaptOverall: "Adaptatsiya: o'rtacha ball",
     },
   },
   ru: {
@@ -140,6 +166,29 @@ const T = {
       inactiveSections: (n: number) => `Неактивных статей: ${n}`,
       inactiveBanners: (n: number) => `Неактивных баннеров: ${n}`,
       bdayToday: (n: number) => `Сегодня день рождения у сотрудников: ${n}`,
+      adaptRisk: (n: number) => `Сотрудников с трудностями адаптации: ${n}`,
+      adminNoTg: (n: number) => `Админов без Telegram: ${n}`,
+    },
+    hero: {
+      newWeek: (n: number) => `+${n} сотр. за неделю`,
+      fbWeek: (n: number) => `${n} отзывов за неделю`,
+      vsPrev: (p: number) => `${p > 0 ? '+' : ''}${p}% к прошлой неделе`,
+    },
+    adapt: {
+      title: 'Опрос адаптации',
+      sub: 'Как адаптируются новые сотрудники',
+      active: 'Активные', completed: 'Завершено', inProgress: 'В процессе', risk: 'Требуют внимания',
+      rate: 'Прохождение', overall: 'Общий балл',
+      blocks: { organization: 'Понимание организации', team: 'Взаимодействие в команде', work: 'Понимание своей работы' },
+      results: 'Смотреть результаты', all: 'Все опросы',
+      empty: 'Опросов пока нет', emptyText: 'Создайте опрос из 35 утверждений по шаблону ТЗ в один клик.',
+      create: 'Создать опрос', noAnswers: 'Завершённых ответов пока нет',
+      legend: 'Шкала 1–7 · ниже 4 — внимание',
+    },
+    admins: {
+      title: 'Администраторы', sub: 'Вход и защита через Telegram',
+      admin: 'Админ', hr: 'HR', linked: 'Telegram привязан', notLinked: 'Не привязан', pending: 'Ожидает ссылку',
+      allSafe: 'Все администраторы привязаны к Telegram', manage: 'Управлять', total: 'всего',
     },
     weekly: { title: 'Последние 7 дней', sub: 'Новые сотрудники и отзывы', employees: 'Сотрудники', feedbacks: 'Отзывы', days: ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'] },
     charts: {
@@ -192,6 +241,7 @@ const T = {
         bot: 'Подключение к боту', attention: 'Требует внимания', weekly: 'Последние 7 дней',
         charts: 'Диаграммы', coverage: 'Покрытие должностей', birthdays: 'Дни рождения',
         activity: 'Последние события', search: 'Найти сотрудника', quick: 'Быстрые действия', status: 'Состояние системы',
+        adaptation: 'Опрос адаптации', admins: 'Администраторы',
       },
     },
     csv: {
@@ -199,6 +249,7 @@ const T = {
       telegram: 'Telegram', linked: 'Подключён', notLinked: 'Не подключён', rating: 'Оценка', category: 'Категория',
       comment: 'Комментарий', read: 'Прочитано', date: 'Дата', yes: 'Да', no: 'Нет', metric: 'Показатель', value: 'Значение',
       linkedPct: 'Подключено к боту (%)', avg: 'Средняя оценка', unread: 'Непрочитанные отзывы', bdays: 'Именинники за 30 дней', attention: 'Вопросов, требующих внимания',
+      adaptDone: 'Адаптация: завершено', adaptRisk: 'Адаптация: требуют внимания', adaptOverall: 'Адаптация: средний балл',
     },
   },
 };
@@ -214,20 +265,35 @@ interface Data {
   positions: AnyList;
   feedbacks: AnyList;
   notifications: AnyList;
+  surveys: AnyList;
+  admins: AnyList;
 }
 
 const EMPTY: Data = {
   employees: [], sections: [], banners: [], departments: [],
-  positions: [], feedbacks: [], notifications: [],
+  positions: [], feedbacks: [], notifications: [], surveys: [], admins: [],
 };
 
+const REQUESTS = 9;
+
 type WidgetKey =
-  | 'bot' | 'attention' | 'weekly' | 'charts' | 'coverage'
+  | 'bot' | 'attention' | 'weekly' | 'adaptation' | 'admins' | 'charts' | 'coverage'
   | 'birthdays' | 'activity' | 'search' | 'quick' | 'status';
 
 const WIDGET_KEYS: WidgetKey[] = [
-  'bot', 'attention', 'weekly', 'charts', 'coverage', 'birthdays', 'activity', 'search', 'quick', 'status',
+  'bot', 'attention', 'weekly', 'adaptation', 'admins', 'charts', 'coverage', 'birthdays', 'activity', 'search', 'quick', 'status',
 ];
+
+type BlockKey = 'organization' | 'team' | 'work';
+const BLOCKS: BlockKey[] = ['organization', 'team', 'work'];
+const scoreTone = (v: number | null | undefined) =>
+  v == null ? { text: 'text-zinc-500', bar: 'bg-zinc-500' }
+    : v < 4 ? { text: 'text-rose-500', bar: 'bg-rose-500' }
+    : v < 5.5 ? { text: 'text-amber-500', bar: 'bg-amber-400' }
+    : { text: 'text-emerald-500', bar: 'bg-emerald-400' };
+
+// API javobi massiv yoki { data: [...] } bo'lishi mumkin
+const listOf = (v: any): any[] => (Array.isArray(v) ? v : Array.isArray(v?.data) ? v.data : []);
 const LS_WIDGETS = 'admin_dash_widgets';
 
 const readWidgets = (): Record<WidgetKey, boolean> => {
@@ -305,6 +371,7 @@ export default function DashboardPage() {
   const [q, setQ] = useState('');
   const [widgets, setWidgets] = useState<Record<WidgetKey, boolean>>(readWidgets);
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [report, setReport] = useState<any | null>(null);
 
   // ---------- Ma'lumot yuklash ----------
   const load = useCallback(
@@ -315,17 +382,36 @@ export default function DashboardPage() {
       const results = await Promise.allSettled([
         getEmployees(), getSections(), getBanners(), getDepartments(),
         getPositions(), getFeedbacks(), getNotifications(),
+        getAdaptationSurveys(), getAdmins(),
       ]);
       const pick = (i: number): AnyList => {
         const r = results[i];
-        return r.status === 'fulfilled' && Array.isArray(r.value) ? r.value : [];
+        return r.status === 'fulfilled' ? listOf(r.value) : [];
       };
       const bad = results.filter((r) => r.status === 'rejected').length;
 
+      const surveys = pick(7);
       setData({
         employees: pick(0), sections: pick(1), banners: pick(2), departments: pick(3),
         positions: pick(4), feedbacks: pick(5), notifications: pick(6),
+        surveys, admins: pick(8),
       });
+
+      // Eng faol so'rovnoma bo'yicha bloklar hisoboti
+      const featured =
+        [...surveys].filter((s) => s.status === 'active')
+          .sort((a, b) => (b.statistics?.submitted || 0) - (a.statistics?.submitted || 0))[0] ||
+        [...surveys].sort((a, b) => (b.statistics?.submitted || 0) - (a.statistics?.submitted || 0))[0];
+      if (featured) {
+        try {
+          const r = await getAdaptationReport(String(featured._id));
+          setReport({ survey: featured, summary: r?.summary || null });
+        } catch {
+          setReport({ survey: featured, summary: null });
+        }
+      } else {
+        setReport(null);
+      }
       setFailed(bad);
       setUpdatedAt(new Date());
       setLoading(false);
@@ -449,12 +535,54 @@ export default function DashboardPage() {
     return out.sort((a, b) => a.days - b.days);
   }, [emps]);
 
+  // Adaptatsiya so'rovnomalari bo'yicha umumiy ko'rsatkichlar
+  const adapt = useMemo(() => {
+    const list = data.surveys;
+    const active = list.filter((s) => s.status === 'active');
+    const submitted = list.reduce((n, s) => n + (s.statistics?.submitted || 0), 0);
+    const drafts = list.reduce((n, s) => n + (s.statistics?.draft || 0), 0);
+    const fs = report?.survey;
+    const eligible = Number(fs?.eligible_employee_count || 0);
+    const fsDone = Number(fs?.statistics?.submitted || 0);
+    return {
+      total: list.length,
+      active: active.length,
+      submitted,
+      drafts,
+      rate: eligible > 0 ? Math.min(100, Math.round((fsDone / eligible) * 100)) : 0,
+      eligible,
+      fsDone,
+    };
+  }, [data.surveys, report]);
+
+  const adminStats = useMemo(() => {
+    const list = data.admins;
+    const known = list.some((a) => typeof a.telegram_linked === 'boolean');
+    const unlinked = known ? list.filter((a) => a.telegram_linked === false).length : 0;
+    return { list, known, unlinked, admins: list.filter((a) => a.role === 'admin').length };
+  }, [data.admins]);
+
+  // Hafta dinamikasi: shu hafta va o'tgan hafta yangi xodimlar
+  const weekTrend = useMemo(() => {
+    const now = Date.now();
+    const inRange = (x: any, from: number, to: number) => {
+      const d = parseDate(createdOf(x));
+      return !!d && d.getTime() > now - from * 86400000 && d.getTime() <= now - to * 86400000;
+    };
+    const cur = emps.filter((e) => inRange(e, 7, 0)).length;
+    const prev = emps.filter((e) => inRange(e, 14, 7)).length;
+    const pct = prev > 0 ? Math.round(((cur - prev) / prev) * 100) : cur > 0 ? 100 : 0;
+    return { cur, prev, pct };
+  }, [emps]);
+
   // "Diqqat talab qiladi" ro'yxati
   const attention = useMemo<AttentionItem[]>(() => {
     const noPos = emps.filter((e) => !refId(e.position)).length;
     const noDep = emps.filter((e) => !refId(e.department)).length;
     const list: AttentionItem[] = [
       { id: 'unread', tone: 'red', icon: MessageSquare, text: t.attention.unread(unread), count: unread, to: '/feedbacks' },
+      { id: 'adaptrisk', tone: 'red', icon: AlertTriangle, text: t.attention.adaptRisk(report?.summary?.risk || 0), count: report?.summary?.risk || 0, to: report?.survey ? `/adaptation-survey/${report.survey._id}/results` : '/adaptation-survey' },
+      { id: 'admintg', tone: 'amber', icon: ShieldAlert, text: t.attention.adminNoTg(adminStats.unlinked), count: adminStats.unlinked, to: '/settings' },
       { id: 'bday', tone: 'pink', icon: Cake, text: t.attention.bdayToday(birthdays.filter((b) => b.days === 0).length), count: birthdays.filter((b) => b.days === 0).length, to: '/employees' },
       { id: 'unlinked', tone: 'amber', icon: Send, text: t.attention.unlinked(emps.length - linked), count: emps.length - linked, to: '/employees' },
       { id: 'nopos', tone: 'violet', icon: Briefcase, text: t.attention.noPosition(noPos), count: noPos, to: '/employees' },
@@ -464,7 +592,7 @@ export default function DashboardPage() {
       { id: 'inban', tone: 'red', icon: XCircle, text: t.attention.inactiveBanners(data.banners.filter((b) => b.is_active === false).length), count: data.banners.filter((b) => b.is_active === false).length, to: '/banners' },
     ];
     return list.filter((x) => x.count > 0);
-  }, [emps, linked, unread, birthdays, coverage.uncovered, data.sections, data.banners, t]);
+  }, [emps, linked, unread, birthdays, coverage.uncovered, data.sections, data.banners, t, report, adminStats.unlinked]);
 
   // Oxirgi 7 kun statistikasi
   const week = useMemo(() => {
@@ -543,7 +671,7 @@ export default function DashboardPage() {
   const apiStatus =
     failed === 0
       ? { text: t.status.online, dot: 'bg-emerald-400', color: 'text-emerald-400' }
-      : failed < 7
+      : failed < REQUESTS
       ? { text: t.status.partial, dot: 'bg-amber-400', color: 'text-amber-400' }
       : { text: t.status.offline, dot: 'bg-rose-400', color: 'text-rose-400' };
 
@@ -617,6 +745,9 @@ export default function DashboardPage() {
       [t.csv.avg, avgRating !== null ? avgRating.toFixed(2) : ''],
       [t.csv.bdays, birthdays.length],
       [t.csv.attention, attention.length],
+      [t.csv.adaptDone, adapt.submitted],
+      [t.csv.adaptRisk, report?.summary?.risk ?? ''],
+      [t.csv.adaptOverall, report?.summary?.overall != null ? Number(report.summary.overall).toFixed(2) : ''],
     ];
     const ok = downloadCSV(
       `report-${stamp}.csv`,
@@ -662,7 +793,7 @@ export default function DashboardPage() {
             <Snowflake className="h-11 w-11 text-white/80" strokeWidth={1.5} />
           </div>
           <div data-float className="pointer-events-none absolute right-40 top-40 hidden h-14 w-14 items-center justify-center rounded-2xl border border-white/20 bg-white/10 backdrop-blur md:flex">
-            <Star className="h-6 w-6 fill-amber-300 text-amber-300" />
+            <Star className="h-6 w-6 fill-amber-300 text-amber-500" />
           </div>
           <div data-float className="pointer-events-none absolute right-6 top-48 hidden h-12 w-12 items-center justify-center rounded-full border border-white/20 bg-white/10 backdrop-blur md:flex">
             <Zap className="h-5 w-5 text-white" />
@@ -699,6 +830,21 @@ export default function DashboardPage() {
                 <p className="mt-3 max-w-md text-sm text-white/80 md:text-[15px]">
                   {t.heroLine(emps.length, data.sections.length, unread)}
                 </p>
+
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/20 px-3 py-1 text-xs font-bold backdrop-blur">
+                    <Users className="h-3.5 w-3.5" /> {t.hero.newWeek(weekTrend.cur)}
+                  </span>
+                  {(weekTrend.cur > 0 || weekTrend.prev > 0) && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/20 px-3 py-1 text-xs font-bold backdrop-blur">
+                      {weekTrend.pct >= 0 ? <TrendingUp className="h-3.5 w-3.5" /> : <TrendingDown className="h-3.5 w-3.5" />}
+                      {t.hero.vsPrev(weekTrend.pct)}
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/20 px-3 py-1 text-xs font-bold backdrop-blur">
+                    <MessageSquare className="h-3.5 w-3.5" /> {t.hero.fbWeek(week.totalF)}
+                  </span>
+                </div>
 
                 <div className="mt-6 flex flex-wrap gap-3">
                   <Magnetic>
@@ -833,10 +979,10 @@ export default function DashboardPage() {
                   <p className="mt-0.5 text-xs text-zinc-500">{t.weekly.sub}</p>
                 </div>
                 <div className="flex gap-4 text-xs font-bold">
-                  <span className="flex items-center gap-1.5 text-sky-300">
+                  <span className="flex items-center gap-1.5 text-sky-500">
                     <span className="h-2.5 w-2.5 rounded-full bg-sky-400" /> {t.weekly.employees}: {week.totalE}
                   </span>
-                  <span className="flex items-center gap-1.5 text-fuchsia-300">
+                  <span className="flex items-center gap-1.5 text-fuchsia-500">
                     <span className="h-2.5 w-2.5 rounded-full bg-fuchsia-400" /> {t.weekly.feedbacks}: {week.totalF}
                   </span>
                 </div>
@@ -869,6 +1015,193 @@ export default function DashboardPage() {
                   </div>
                 ))}
               </div>
+            </SpotlightCard>
+          )}
+        </div>
+      )}
+
+      {/* ================= ADAPTATSIYA + ADMINLAR ================= */}
+      {(widgets.adaptation || widgets.admins) && (
+        <div className="grid gap-5 lg:grid-cols-12">
+          {widgets.adaptation && (
+            <SpotlightCard data-reveal className={`relative overflow-hidden p-6 ${widgets.admins ? 'lg:col-span-8' : 'lg:col-span-12'}`}>
+              <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-[#ff2b3a]/10 blur-3xl" />
+              <div className="relative z-10">
+                <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#ff2b3a] to-[#9d0410] shadow-[0_10px_26px_-10px_rgba(255,43,58,0.8)]">
+                      <ClipboardList className="h-5 w-5 text-white" />
+                    </span>
+                    <div>
+                      <h3 className="font-extrabold text-white">{t.adapt.title}</h3>
+                      <p className="mt-0.5 text-xs text-zinc-500">{t.adapt.sub}</p>
+                    </div>
+                  </div>
+                  <Link to="/adaptation-survey" className="text-xs font-bold text-[#ff6b75] hover:underline">
+                    {t.adapt.all} →
+                  </Link>
+                </div>
+
+                {adapt.total === 0 ? (
+                  <div className="flex flex-col items-center py-8 text-center">
+                    <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#ff2b3a]/10">
+                      <ClipboardList className="h-7 w-7 text-[#ff6b75]" />
+                    </div>
+                    <p className="font-extrabold text-white">{t.adapt.empty}</p>
+                    <p className="mt-1 max-w-sm text-sm text-zinc-500">{t.adapt.emptyText}</p>
+                    <Link to="/adaptation-survey" className="btn btn-primary mt-4">
+                      <Plus className="h-4 w-4" /> {t.adapt.create}
+                    </Link>
+                  </div>
+                ) : (
+                  <div className="grid gap-6 md:grid-cols-[auto_1fr]">
+                    {/* Javob berish foizi */}
+                    <div className="flex flex-col items-center gap-3">
+                      <Ring value={adapt.rate} size={150} thickness={14}>
+                        <p className="text-4xl font-black tracking-tight text-white">
+                          <AnimatedNumber value={adapt.rate} suffix="%" />
+                        </p>
+                        <p className="mt-0.5 text-[11px] font-semibold text-zinc-500">{t.adapt.rate}</p>
+                      </Ring>
+                      <p className="text-xs font-bold tabular-nums text-zinc-400">
+                        {adapt.fsDone} / {adapt.eligible || '—'}
+                      </p>
+                    </div>
+
+                    <div className="min-w-0 space-y-4">
+                      {report?.survey && (
+                        <p className="truncate text-sm font-extrabold text-white">
+                          {lang === 'ru' ? report.survey.title_ru || report.survey.title_uz : report.survey.title_uz || report.survey.title_ru}
+                        </p>
+                      )}
+
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                        {[
+                          { v: adapt.active, l: t.adapt.active, c: 'text-sky-500' },
+                          { v: report?.summary?.completed ?? adapt.submitted, l: t.adapt.completed, c: 'text-emerald-500' },
+                          { v: report?.summary?.incomplete ?? adapt.drafts, l: t.adapt.inProgress, c: 'text-amber-500' },
+                          { v: report?.summary?.risk ?? 0, l: t.adapt.risk, c: 'text-rose-500' },
+                        ].map((x) => (
+                          <div key={x.l} className="rounded-2xl bg-white/[0.04] p-3">
+                            <p className={`text-2xl font-black tabular-nums ${x.c}`}><AnimatedNumber value={Number(x.v) || 0} /></p>
+                            <p className="truncate text-[11px] font-semibold text-zinc-500">{x.l}</p>
+                          </div>
+                        ))}
+                      </div>
+
+                      {report?.summary && report.summary.completed > 0 ? (
+                        <div className="space-y-2.5">
+                          {BLOCKS.map((b, i) => {
+                            const v: number | null = report.summary[b] ?? null;
+                            const tone = scoreTone(v);
+                            return (
+                              <div key={b}>
+                                <div className="mb-1 flex justify-between text-xs">
+                                  <span className="font-semibold text-zinc-400">{t.adapt.blocks[b]}</span>
+                                  <span className={`font-black tabular-nums ${tone.text}`}>{v != null ? v.toFixed(2) : '—'}</span>
+                                </div>
+                                <div className="h-2 overflow-hidden rounded-full bg-white/[0.06]">
+                                  <motion.div
+                                    initial={{ width: 0 }}
+                                    animate={{ width: `${v ? ((v - 1) / 6) * 100 : 0}%` }}
+                                    transition={{ delay: 0.2 + i * 0.08, duration: 0.8, ease: 'easeOut' }}
+                                    className={`h-full rounded-full ${tone.bar}`}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                          <p className="text-[11px] text-zinc-500">{t.adapt.legend}</p>
+                        </div>
+                      ) : (
+                        <p className="rounded-2xl bg-white/[0.04] p-4 text-sm text-zinc-500">{t.adapt.noAnswers}</p>
+                      )}
+
+                      {report?.survey && (
+                        <Link
+                          to={`/adaptation-survey/${report.survey._id}/results`}
+                          className="group inline-flex items-center gap-2 rounded-xl bg-[#ff2b3a] px-4 py-2.5 text-sm font-extrabold text-white shadow-[0_12px_28px_-12px_rgba(255,43,58,0.9)] transition hover:brightness-110"
+                        >
+                          {t.adapt.results}
+                          <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" />
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </SpotlightCard>
+          )}
+
+          {widgets.admins && (
+            <SpotlightCard data-reveal className={`p-6 ${widgets.adaptation ? 'lg:col-span-4' : 'lg:col-span-12'}`}>
+              <div className="mb-4 flex items-center justify-between">
+                <div>
+                  <h3 className="font-extrabold text-white">{t.admins.title}</h3>
+                  <p className="mt-0.5 text-xs text-zinc-500">{t.admins.sub}</p>
+                </div>
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/10">
+                  <Crown className="h-[18px] w-[18px] text-amber-500" />
+                </span>
+              </div>
+
+              <div className="mb-4 grid grid-cols-3 gap-2">
+                <div className="rounded-2xl bg-white/[0.04] p-3 text-center">
+                  <p className="text-xl font-black text-white">{adminStats.list.length}</p>
+                  <p className="text-[10px] font-semibold text-zinc-500">{t.admins.total}</p>
+                </div>
+                <div className="rounded-2xl bg-white/[0.04] p-3 text-center">
+                  <p className="text-xl font-black text-amber-500">{adminStats.admins}</p>
+                  <p className="text-[10px] font-semibold text-zinc-500">{t.admins.admin}</p>
+                </div>
+                <div className="rounded-2xl bg-white/[0.04] p-3 text-center">
+                  <p className="text-xl font-black text-sky-500">{adminStats.list.length - adminStats.admins}</p>
+                  <p className="text-[10px] font-semibold text-zinc-500">{t.admins.hr}</p>
+                </div>
+              </div>
+
+              {adminStats.known && (
+                adminStats.unlinked === 0 ? (
+                  <div className="mb-4 flex items-center gap-2 rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.06] p-3 text-xs font-bold text-emerald-500">
+                    <ShieldCheck className="h-4 w-4 shrink-0" /> {t.admins.allSafe}
+                  </div>
+                ) : (
+                  <Link to="/settings" className="mb-4 flex items-center gap-2 rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] p-3 text-xs font-bold text-amber-500 transition hover:bg-amber-500/10">
+                    <ShieldAlert className="h-4 w-4 shrink-0" /> {t.attention.adminNoTg(adminStats.unlinked)}
+                    <ChevronRight className="ml-auto h-4 w-4" />
+                  </Link>
+                )
+              )}
+
+              <div className="space-y-2">
+                {adminStats.list.slice(0, 5).map((a, i) => (
+                  <motion.div
+                    key={idOf(a) || i}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.1 + i * 0.05 }}
+                    className="flex items-center gap-3 rounded-2xl bg-white/[0.04] p-2.5"
+                  >
+                    <Avatar text={a.name || a.email || 'A'} size={36} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-extrabold text-white">{a.name || a.email}</p>
+                      {typeof a.telegram_linked === 'boolean' && (
+                        <p className={`flex items-center gap-1 text-[11px] font-bold ${a.telegram_linked ? 'text-emerald-500' : a.invite_pending ? 'text-amber-500' : 'text-rose-500'}`}>
+                          <span className={`h-1.5 w-1.5 rounded-full ${a.telegram_linked ? 'bg-emerald-500' : a.invite_pending ? 'bg-amber-500' : 'bg-rose-500'}`} />
+                          {a.telegram_linked ? t.admins.linked : a.invite_pending ? t.admins.pending : t.admins.notLinked}
+                        </p>
+                      )}
+                    </div>
+                    <span className={`badge ${a.role === 'admin' ? 'bg-amber-500/15 text-amber-500' : 'bg-sky-500/15 text-sky-500'}`}>
+                      {a.role === 'admin' ? t.admins.admin : t.admins.hr}
+                    </span>
+                  </motion.div>
+                ))}
+              </div>
+
+              <Link to="/settings" className="btn btn-ghost mt-4 w-full">
+                <SettingsIcon className="h-4 w-4" /> {t.admins.manage}
+              </Link>
             </SpotlightCard>
           )}
         </div>
@@ -995,7 +1328,7 @@ export default function DashboardPage() {
                       >
                         <span className="flex min-w-0 items-center gap-2.5">
                           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/15">
-                            <Briefcase className="h-4 w-4 text-violet-300" />
+                            <Briefcase className="h-4 w-4 text-violet-500" />
                           </span>
                           <span className="truncate text-sm font-bold text-zinc-200">{nm(r.p, lang)}</span>
                         </span>
@@ -1053,7 +1386,7 @@ export default function DashboardPage() {
                         <p className="truncate text-sm font-extrabold text-white">{b.e.full_name || b.e.passport}</p>
                         <p className="text-xs text-zinc-500">{t.birthdays.turns(b.age)}</p>
                       </div>
-                      <span className={`badge ${b.days === 0 ? 'bg-fuchsia-500/25 text-fuchsia-200' : 'bg-white/10 text-zinc-300'}`}>
+                      <span className={`badge ${b.days === 0 ? 'bg-fuchsia-500/25 text-fuchsia-500' : 'bg-white/10 text-zinc-300'}`}>
                         {b.days === 0 ? `🎂 ${t.birthdays.today}` : b.days === 1 ? t.birthdays.tomorrow : t.birthdays.inDays(b.days)}
                       </span>
                     </motion.div>

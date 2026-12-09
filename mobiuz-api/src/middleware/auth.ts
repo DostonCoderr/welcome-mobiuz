@@ -1,31 +1,36 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import { User } from '../models/User';
 
 interface AuthRequest extends Request {
   user?: any;
 }
 
+// Admin panel: avval Authorization header, bo'lmasa httpOnly cookie
 export const protect = async (req: AuthRequest, res: Response, next: NextFunction) => {
-  let token;
+  const h = req.headers.authorization;
+  const token = h && h.startsWith('Bearer ') ? h.slice(7) : req.cookies?.admin_token;
 
-  // 1. Authorization header'dan (test uchun)
-  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-    token = req.headers.authorization.split(' ')[1];
-  }
-  // 2. Cookie'dan (asosiy usul)
-  else if (req.cookies?.admin_token) {
-    token = req.cookies.admin_token;
-  }
-
-  if (!token) {
-    return res.status(401).json({ error: 'Token topilmadi' });
-  }
+  if (!token) return res.status(401).json({ error: 'Token topilmadi' });
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET!) as any;
-    req.user = decoded;
+    req.user = jwt.verify(token, process.env.JWT_SECRET!, { algorithms: ['HS256'] });
     next();
-  } catch (error) {
+  } catch {
     res.status(401).json({ error: 'Token yaroqsiz yoki muddati o\'tgan' });
   }
 };
+
+// Rolni bazadan tekshiradi (token ichidagi ma'lumotga ishonmaydi)
+export const requireRole = (...roles: string[]) =>
+  async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+      const u = await User.findById(req.user?.id).select('role');
+      if (!u || !roles.includes(u.role)) {
+        return res.status(403).json({ error: 'Ruxsat yo\'q' });
+      }
+      next();
+    } catch {
+      res.status(403).json({ error: 'Ruxsat yo\'q' });
+    }
+  };

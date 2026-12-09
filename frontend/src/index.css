@@ -15,6 +15,10 @@
   --glass: rgba(255, 255, 255, 0.82);
   --red-soft: #fff1f2;
   color-scheme: light;
+
+  /* ---- Shriftlar ---- */
+  --font-sans: 'Onest Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif;
+  --font-display: 'Unbounded Variable', 'Onest Variable', system-ui, sans-serif;
 }
 
 [data-theme="dark"] {
@@ -52,9 +56,10 @@
     width: 100%;
     max-width: 100vw;
     overflow-x: hidden;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 
   body {
@@ -62,6 +67,7 @@
     color: var(--text-primary);
     min-height: 100dvh;
     overscroll-behavior-y: none;
+    font-variant-numeric: tabular-nums;
     transition: background-color .3s ease, color .3s ease;
   }
 
@@ -74,13 +80,25 @@
     font-family: inherit;
   }
 
-  input, textarea {
+  input, textarea, select {
     font-family: inherit;
+  }
+
+  /* Sarlavhalar: barcha sahifadagi h1 (PageHeader, hero) — Unbounded */
+  h1 {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
   }
 }
 
 /* ============ COMPONENTS ============ */
 @layer components {
+  /* Istalgan joyda Unbounded uchun: className="font-display" */
+  .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+  }
+
   .hero-gradient {
     background:
       radial-gradient(120% 80% at 90% -10%, rgba(255,255,255,.22) 0%, transparent 55%),
@@ -202,7 +220,7 @@
     border-radius: 14px;
   }
 
-  /* ---- Strapi matni ---- */
+  /* ---- Maqola matni ---- */
   .prose {
     color: var(--text-primary);
     line-height: 1.7;
@@ -213,7 +231,10 @@
   .prose p { margin-bottom: .8rem; }
   .prose p:last-child { margin-bottom: 0; }
 
+  /* Maqola ichidagi sarlavhalar o'qish uchun Onest'da qoladi */
   .prose h1, .prose h2, .prose h3, .prose h4 {
+    font-family: var(--font-sans);
+    letter-spacing: normal;
     font-weight: 800;
     line-height: 1.25;
     margin: 1.2rem 0 .5rem;
@@ -303,7 +324,7 @@
 }
 
 .react-datepicker {
-  font-family: 'Inter', system-ui, sans-serif !important;
+  font-family: var(--font-sans) !important;
   border: 1px solid var(--border-color) !important;
   border-radius: 12px !important;
   background: var(--bg-card) !important;

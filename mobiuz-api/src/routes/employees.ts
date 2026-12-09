@@ -1,26 +1,25 @@
 import { Router } from 'express';
 import { Employee } from '../models/Employee';
-import { protect } from '../middleware/auth';
-import { botAuth } from '../middleware/botAuth'; // ⚡ Bot himoyasi
-import { webAppAuth } from '../middleware/webAppAuth';
-import { botOrWebApp, anyAuth } from '../middleware/anyAuth';
-
+import { protect, requireRole } from '../middleware/auth';
+import { botAuth } from '../middleware/botAuth';
 
 const router = Router();
+const admin = [protect, requireRole('admin', 'hr')];
 
-// 1. Barcha xodimlar (Admin Panel uchun — JWT bilan himoyalangan)
-router.get('/', protect, async (req, res) => {
+// 1. Barcha xodimlar (Admin Panel)
+router.get('/', ...admin, async (_req, res) => {
   try {
     const employees = await Employee.find()
       .populate('department position')
       .sort({ createdAt: -1 });
     res.json(employees);
-  } catch (error) {
+  } catch {
     res.status(500).json({ error: 'Xatolik yuz berdi' });
   }
 });
 
-router.get('/telegram/:telegramId', botOrWebApp, async (req, res) => {
+// 2. Telegram ID orqali xodim (FAQAT BOT)
+router.get('/telegram/:telegramId', botAuth, async (req, res) => {
   try {
     const employee = await Employee.findOne({
       telegram_id: String(req.params.telegramId),
@@ -32,46 +31,31 @@ router.get('/telegram/:telegramId', botOrWebApp, async (req, res) => {
   }
 });
 
-// 3. Passport va sana orqali tekshirish (Bot uchun — BOT_SECRET bilan himoyalangan)
-router.get('/verify', botAuth, async (req, res) => {
+// 3. Passport va sana orqali tekshirish (FAQAT BOT)
+// 3. Passport va sana orqali tekshirish (FAQAT BOT, POST)
+router.post('/verify', botAuth, async (req, res) => {
   try {
-    const passport = String(req.query.passport || '').trim().toUpperCase();
-    const birth_date = String(req.query.birth_date || '').trim();
+    const passport = String(req.body?.passport || '').trim().toUpperCase();
+    const birth_date = String(req.body?.birth_date || '').trim();
+    if (!passport || !birth_date) return res.status(400).json({ error: 'Maydonlar to\'liq emas' });
 
-    console.log(`\n=== 🔍 TEST BOSHLANDI ===`);
-    console.log(`1. Botdan keldi: Passport[${passport}], Sana[${birth_date}]`);
+    const employee: any = await Employee.findOne({ passport });
+    const dbDate = employee ? String(employee.birth_date).split('T')[0] : null;
 
-    const employee: any = await Employee.findOne({ passport: passport });
-
-    if (!employee) {
-      console.log(`❌ 2. Xodim passport bo'yicha topilmadi!`);
-      return res.status(404).json({ error: 'Xodim topilmadi' });
+    // Ikkala holat uchun bir xil javob
+    if (!employee || dbDate !== birth_date) {
+      return res.status(404).json({ error: 'Topilmadi' });
     }
-
-    console.log(`✅ 2. Xodim topildi. Bazadagi sana: [${employee.birth_date}]`);
-
-    const dbDate = String(employee.birth_date).split('T')[0];
-
-    if (dbDate !== birth_date) {
-      console.log(`❌ 3. Sana mos kelmadi! Baza[${dbDate}] != Bot[${birth_date}]`);
-      return res.status(400).json({ error: 'Sana mos kelmadi' });
-    }
-
-    console.log(`✅ 3. Sana to'g'ri keldi! Xodim qaytarilmoqda.`);
-    console.log(`=== TEST TUGADI ===\n`);
 
     res.json(employee);
-
-  } catch (error: any) {
-    console.error("❌ API XATOSI:", error);
-    res.status(500).json({ error: 'Serverda xatolik', details: error.message });
+  } catch (error) {
+    console.error('❌ /verify xatosi:', (error as Error).message);
+    res.status(500).json({ error: 'Serverda xatolik' });
   }
 });
 
-
-
-// Mini app uchun: xodimni id bo'yicha olish (faqat WebApp/Bot siri bilan)
-router.get('/by-id/:id', botOrWebApp, async (req, res) => {
+// 4. Bitta xodim (Admin Panel)
+router.get('/:id', ...admin, async (req, res) => {
   try {
     const employee = await Employee.findById(req.params.id).populate('department position');
     if (!employee) return res.status(404).json({ error: 'Topilmadi' });
@@ -81,21 +65,8 @@ router.get('/by-id/:id', botOrWebApp, async (req, res) => {
   }
 });
 
-
-
-// 4. Bitta xodim (Admin Panel uchun — JWT bilan himoyalangan)
-router.get('/:id', protect, async (req, res) => {
-  try {
-    const employee = await Employee.findById(req.params.id).populate('department position');
-    if (!employee) return res.status(404).json({ error: 'Topilmadi' });
-    res.json(employee);
-  } catch (error) {
-    res.status(500).json({ error: 'Xatolik yuz berdi' });
-  }
-});
-
-// 5. Yangi xodim qo'shish (Admin Panel uchun — JWT bilan himoyalangan)
-router.post('/', protect, async (req, res) => {
+// 5. Yangi xodim (Admin Panel)
+router.post('/', ...admin, async (req, res) => {
   try {
     const employee = new Employee(req.body);
     await employee.save();
@@ -105,71 +76,70 @@ router.post('/', protect, async (req, res) => {
   }
 });
 
-// 6. Xodimni tahrirlash (Admin Panel uchun — JWT bilan himoyalangan)
-router.put('/:id', protect, async (req, res) => {
+// 6. Xodimni tahrirlash (Admin Panel)
+router.put('/:id', ...admin, async (req, res) => {
   try {
     const employee = await Employee.findByIdAndUpdate(
-      req.params.id, 
-      req.body, 
+      req.params.id,
+      req.body,
       { returnDocument: 'after' }
     );
     res.json(employee);
-  } catch (error) {
+  } catch {
     res.status(500).json({ error: 'Xatolik yuz berdi' });
   }
 });
 
-// 7. Xodimni o'chirish (Admin Panel uchun — JWT bilan himoyalangan)
-router.delete('/:id', protect, async (req, res) => {
+// 7. Xodimni o'chirish (Admin Panel)
+router.delete('/:id', ...admin, async (req, res) => {
   try {
     await Employee.findByIdAndDelete(req.params.id);
     res.status(204).send();
-  } catch (error) {
+  } catch {
     res.status(500).json({ error: 'Xatolik yuz berdi' });
   }
 });
 
-// 8. Telegram ID ni saqlash (Bot uchun — BOT_SECRET bilan himoyalangan)
+// 8. Boshqa xodimlardan Telegram ID ni tozalash (FAQAT BOT)
+router.patch('/clear-telegram/:tgId', botAuth, async (req, res) => {
+  try {
+    await Employee.updateMany(
+      { telegram_id: String(req.params.tgId) },
+      { $set: { telegram_id: null } }
+    );
+    res.json({ success: true });
+  } catch {
+    res.status(500).json({ error: 'Xatolik yuz berdi' });
+  }
+});
+
+// 9. Telegram ID ni saqlash (FAQAT BOT)
 router.patch('/:id/telegram', botAuth, async (req, res) => {
   try {
-    const { telegram_id } = req.body;
     const employee = await Employee.findByIdAndUpdate(
-      req.params.id, 
-      { telegram_id, is_verified: true }, 
+      req.params.id,
+      { telegram_id: String(req.body?.telegram_id || ''), is_verified: true },
       { returnDocument: 'after' }
     );
     if (!employee) return res.status(404).json({ error: 'Xodim topilmadi' });
     res.json(employee);
-  } catch (error: any) {
-    console.error('❌ Telegram ID saqlashda xato:', error);
-    res.status(500).json({ error: 'Xatolik yuz berdi', details: error.message });
-  }
-});
-// 9. Boshqa xodimlardan Telegram ID ni tozalash (Bot uchun — BOT_SECRET bilan himoyalangan)
-router.patch('/clear-telegram/:tgId', botAuth, async (req, res) => {
-  try {
-    const { tgId } = req.params;
-    await Employee.updateMany(
-      { telegram_id: String(tgId) },
-      { $set: { telegram_id: null } }
-    );
-    res.json({ success: true });
   } catch (error) {
+    console.error('❌ Telegram ID saqlashda xato:', (error as Error).message);
     res.status(500).json({ error: 'Xatolik yuz berdi' });
   }
 });
 
-// 10. Tilni saqlash (Bot uchun — BOT_SECRET bilan himoyalangan)
+// 10. Tilni saqlash (FAQAT BOT)
 router.patch('/:id/language', botAuth, async (req, res) => {
   try {
-    const { language } = req.body;
+    const language = req.body?.language === 'ru' ? 'ru' : 'uz';
     const employee = await Employee.findByIdAndUpdate(
       req.params.id,
       { language },
       { returnDocument: 'after' }
     );
     res.json(employee);
-  } catch (error) {
+  } catch {
     res.status(500).json({ error: 'Xatolik yuz berdi' });
   }
 });

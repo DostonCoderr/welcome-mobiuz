@@ -9,17 +9,27 @@ export interface IUser extends Document {
   phone?: string;
   avatar?: string;
   rating?: number;
-  telegram_id?: string;          // ⚡ QO'SHILDI
-  telegram_code?: string;        // ⚡ QO'SHILDI
-  telegram_code_expires?: Date;  // ⚡ QO'SHILDI
+  telegram_id?: string | null;
+
+  // Kirish kodi (login) — faqat hash saqlanadi
+  login_code_hash?: string | null;
+  login_code_expires?: Date | null;
+  login_attempts?: number;
+
+  // Parolni tiklash kodi — faqat hash saqlanadi
+  reset_code_hash?: string | null;
+  reset_code_expires?: Date | null;
+  reset_attempts?: number;
+
   invite_code?: string | null;
   invite_code_expires?: Date | null;
+
   createdAt: Date;
   updatedAt: Date;
   comparePassword(candidatePassword: string): Promise<boolean>;
 }
 
-interface IUserModel extends Model<IUser> { }
+interface IUserModel extends Model<IUser> {}
 
 const userSchema = new mongoose.Schema<IUser, IUserModel>(
   {
@@ -29,23 +39,23 @@ const userSchema = new mongoose.Schema<IUser, IUserModel>(
       required: true,
       unique: true,
       lowercase: true,
-      trim: true
+      trim: true,
     },
-    password: {
-      type: String,
-      required: true
-    },
-    role: {
-      type: String,
-      enum: ['admin', 'hr'],
-      default: 'hr'
-    },
+    password: { type: String, required: true },
+    role: { type: String, enum: ['admin', 'hr'], default: 'hr' },
     phone: { type: String, default: '' },
     avatar: { type: String, default: '' },
     rating: { type: Number, default: 5 },
-    telegram_id: { type: String, default: null },          // ⚡ QO'SHILDI
-    telegram_code: { type: String, default: null },        // ⚡ QO'SHILDI
-    telegram_code_expires: { type: Date, default: null },  // ⚡ QO'SHILDI
+    telegram_id: { type: String, default: null },
+
+    login_code_hash: { type: String, default: null },
+    login_code_expires: { type: Date, default: null },
+    login_attempts: { type: Number, default: 0 },
+
+    reset_code_hash: { type: String, default: null },
+    reset_code_expires: { type: Date, default: null },
+    reset_attempts: { type: Number, default: 0 },
+
     invite_code: { type: String, default: null },
     invite_code_expires: { type: Date, default: null },
   },

@@ -1,8 +1,9 @@
-import { Home, MessageSquare, User, Bell, Newspaper } from 'lucide-react';
+import { Home, MessageSquare, User, Bell, Newspaper, ClipboardList } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useTelegram } from '../../hooks/useTelegram';
+import { usePendingSurveys } from '../../hooks/usePendingSurveys';
 import { useEffect, useState, useCallback } from 'react';
 import {
   getNotificationsForEmployee,
@@ -10,12 +11,14 @@ import {
 } from '../../services/api';
 
 export default function BottomNav() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { hapticFeedback } = useTelegram();
+  const isUz = i18n.language.startsWith('uz');
 
   const [unreadCount, setUnreadCount] = useState(0);
+  const { count: surveyCount } = usePendingSurveys();
 
   // ==================== BADGE ====================
   const loadUnreadCount = useCallback(async () => {
@@ -30,7 +33,6 @@ export default function BottomNav() {
         localStorage.getItem('readNotifications') || '[]'
       );
 
-      // ⚡ DIQQAT: n.id emas, n._id bo'lishi kerak!
       const unread = notifs.filter((n) => !readIds.includes(n._id)).length;
       setUnreadCount(unread);
     } catch (e) {
@@ -63,21 +65,23 @@ export default function BottomNav() {
 
   // ==================== TABS ====================
   const tabs = [
-    { path: '/', icon: Home, key: 'nav.home' },
-    { path: '/news', icon: Newspaper, key: 'nav.news' },
-    { path: '/feedback', icon: MessageSquare, key: 'nav.feedback' },
+    { path: '/', icon: Home, label: t('nav.home') },
+    { path: '/news', icon: Newspaper, label: t('nav.news') },
     {
-      path: '/notifications',
-      icon: Bell,
-      key: 'nav.notifications',
-      badge: unreadCount,
+      path: '/adaptation-surveys',
+      icon: ClipboardList,
+      label: t('nav.surveys', { defaultValue: isUz ? 'So‘rovnoma' : 'Опросы' }),
+      badge: surveyCount,
+      dot: true, // bajarilmagan so'rovnoma bo'lsa pulsli nuqta
     },
-    { path: '/profile', icon: User, key: 'nav.profile' },
+    { path: '/feedback', icon: MessageSquare, label: t('nav.feedback') },
+    { path: '/notifications', icon: Bell, label: t('nav.notifications'), badge: unreadCount },
+    { path: '/profile', icon: User, label: t('nav.profile') },
   ];
 
   return (
     <nav
-      className="fixed bottom-0 inset-x-0 z-50 px-4 pointer-events-none"
+      className="fixed bottom-0 inset-x-0 z-50 px-3 pointer-events-none"
       style={{
         paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 10px)',
       }}
@@ -86,9 +90,9 @@ export default function BottomNav() {
         className="glass pointer-events-auto mx-auto max-w-md rounded-full p-1.5 flex relative"
         style={{ boxShadow: '0 16px 32px -12px var(--shadow-color)' }}
       >
-        {tabs.map(({ path, icon: Icon, key, badge }) => {
-          const active = pathname === path;
-          const label = t(key);
+        {tabs.map(({ path, icon: Icon, label, badge, dot }) => {
+          // /adaptation-surveys/:id ichida ham tab faol ko'rinadi
+          const active = path === '/' ? pathname === '/' : pathname === path || pathname.startsWith(`${path}/`);
 
           return (
             <button
@@ -97,7 +101,7 @@ export default function BottomNav() {
                 hapticFeedback('light');
                 navigate(path);
               }}
-              className="relative flex-1 h-[54px] rounded-full flex flex-col items-center justify-center gap-0.5 overflow-visible"
+              className="relative flex-1 min-w-0 h-[54px] rounded-full flex flex-col items-center justify-center gap-0.5 overflow-visible"
               style={{ color: active ? '#fff' : 'var(--text-muted)' }}
               aria-label={label}
             >
@@ -126,7 +130,6 @@ export default function BottomNav() {
                     key={badge}
                     initial={{ scale: 0 }}
                     animate={{ scale: 1 }}
-                    exit={{ scale: 0 }}
                     className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-bold flex items-center justify-center"
                     style={{
                       background: active ? '#fff' : '#e30613',
@@ -137,11 +140,15 @@ export default function BottomNav() {
                     {badge > 99 ? '99+' : badge}
                   </motion.span>
                 )}
+
+                {dot && !active && badge !== undefined && badge > 0 && (
+                  <span className="absolute -top-1.5 -right-2 h-[16px] w-[16px] rounded-full animate-ping"
+                    style={{ background: 'rgba(227,6,19,.45)' }} />
+                )}
               </div>
 
               <span
-                className={`relative text-[10px] leading-none ${active ? 'font-bold' : 'font-medium'
-                  }`}
+                className={`relative max-w-full truncate px-0.5 text-[9.5px] leading-none ${active ? 'font-bold' : 'font-medium'}`}
               >
                 {label}
               </span>

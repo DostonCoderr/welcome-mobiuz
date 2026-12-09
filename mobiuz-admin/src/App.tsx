@@ -13,6 +13,8 @@ import BannersPage from './pages/BannersPage';
 import FeedbacksPage from './pages/FeedbacksPage';
 import NotificationsPage from './pages/NotificationsPage';
 import SettingsPage from './pages/SettingsPage';
+import AdaptationSurveyPage from './pages/AdaptationSurveyPage';
+import AdaptationResultsPage from './pages/AdaptationResultsPage';
 import { getMe } from './api';
 
 function App() {
@@ -22,7 +24,7 @@ function App() {
 
   useEffect(() => {
     let isMounted = true;
-    
+
     const checkAuth = async () => {
       try {
         const user = await getMe();
@@ -42,9 +44,9 @@ function App() {
         }
       }
     };
-    
+
     checkAuth();
-    
+
     return () => { isMounted = false; };
   }, []);
 
@@ -78,6 +80,8 @@ function App() {
             <Route path="/positions" element={<PositionsPage />} />
             <Route path="/sections" element={<SectionsPage />} />
             <Route path="/banners" element={<BannersPage />} />
+            <Route path="/adaptation-survey" element={<AdaptationSurveyPage />} />
+            <Route path="/adaptation-survey/:id/results" element={<AdaptationResultsPage />} />
             <Route path="/feedbacks" element={<FeedbacksPage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/settings" element={<SettingsPage />} />

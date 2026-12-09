@@ -1,48 +1,68 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, type PanInfo } from 'framer-motion';
 import {
-  Bell, CheckCheck, FileText, Gift, Calendar, Info,
-  ChevronRight, Sparkles, Filter, Trash2, X, Inbox,
-  BellOff, RefreshCw, Check
+  Bell, CheckCheck, FileText, Gift, Calendar, Info, Inbox, BellOff, RefreshCw, Check,
+  ExternalLink, ChevronDown, type LucideIcon,
 } from 'lucide-react';
 import { useTelegram } from '../hooks/useTelegram';
 import PageHeader from '../components/layout/PageHeader';
-import {
-  getNotificationsForEmployee,
-  type Notification,
-  type Employee,
-} from '../services/api';
+import AdaptationHomeCard from '../components/home/AdaptationHomeCard';
+import { getNotificationsForEmployee, type Notification, type Employee } from '../services/api';
 import { showToast } from '../utils/toast';
 
-const iconMap = {
-  info: Info,
-  section: FileText,
-  event: Calendar,
-  gift: Gift,
-};
+const GRAD = 'linear-gradient(160deg, #f5222f 0%, #e30613 55%, #b00410 100%)';
+const DAY = 86400000;
 
-const colorMap = {
-  info: '#3b82f6',
-  section: '#e30613',
-  event: '#f59e0b',
-  gift: '#ec4899',
-};
+const iconMap: Record<string, LucideIcon> = { info: Info, section: FileText, event: Calendar, gift: Gift };
+const colorMap: Record<string, string> = { info: '#3b82f6', section: '#e30613', event: '#f59e0b', gift: '#ec4899' };
 
 type FilterType = 'all' | 'unread' | 'info' | 'section' | 'event' | 'gift';
+type Group = 'today' | 'yesterday' | 'week' | 'older';
+
+const dateOf = (n: Notification) => {
+  const v = n.publishedAt || (n as any).createdAt;
+  const d = v ? new Date(v) : null;
+  return d && !Number.isNaN(d.getTime()) ? d : null;
+};
+
+const groupOf = (d: Date | null): Group => {
+  if (!d) return 'older';
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const t = d.getTime();
+  if (t >= start.getTime()) return 'today';
+  if (t >= start.getTime() - DAY) return 'yesterday';
+  if (t >= start.getTime() - 6 * DAY) return 'week';
+  return 'older';
+};
+
+// "5 daqiqa oldin", "2 soat oldin", "3 kun oldin"
+const relTime = (d: Date | null, isUz: boolean) => {
+  if (!d) return '';
+  const s = Math.max(0, (Date.now() - d.getTime()) / 1000);
+  if (s < 60) return isUz ? 'hozirgina' : 'только что';
+  if (s < 3600) return isUz ? `${Math.floor(s / 60)} daqiqa oldin` : `${Math.floor(s / 60)} мин назад`;
+  if (s < DAY / 1000) return isUz ? `${Math.floor(s / 3600)} soat oldin` : `${Math.floor(s / 3600)} ч назад`;
+  if (s < 7 * DAY / 1000) return isUz ? `${Math.floor(s / 86400)} kun oldin` : `${Math.floor(s / 86400)} дн назад`;
+  return d.toLocaleDateString(isUz ? 'uz-UZ' : 'ru-RU', { day: '2-digit', month: 'short', year: 'numeric' });
+};
 
 export default function NotificationsPage() {
   const { i18n } = useTranslation();
   const navigate = useNavigate();
-  const { hapticFeedback } = useTelegram();
+  const { hapticFeedback, openLink } = useTelegram();
   const isUz = i18n.language === 'uz';
 
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<FilterType>('all');
-  const [showFilters, setShowFilters] = useState(false);
-  const [readIds, setReadIds] = useState<string[]>([]);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [readIds, setReadIds] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('readNotifications') || '[]'); } catch { return []; }
+  });
 
   const employee: Employee | null = useMemo(() => {
     try {
@@ -53,428 +73,288 @@ export default function NotificationsPage() {
     }
   }, []);
 
-  // LocalStorage dan o'qilgan ID larni yuklash
-  useEffect(() => {
-    const saved = localStorage.getItem('readNotifications');
-    if (saved) {
-      try {
-        setReadIds(JSON.parse(saved));
-      } catch {
-        // ignore
-      }
-    }
-  }, []);
-
-  const loadNotifications = async () => {
+  const load = useCallback(async (silent = false) => {
     try {
-      setLoading(true);
-      const data = await getNotificationsForEmployee(employee);
-      setNotifications(data);
+      if (silent) setRefreshing(true);
+      else setLoading(true);
+      setNotifications(await getNotificationsForEmployee(employee));
     } catch (e) {
       console.error('Load notifications error:', e);
       showToast.error();
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  };
-
-  useEffect(() => {
-    loadNotifications();
   }, [employee]);
 
-  // O'qilganlarni saqlash
+  useEffect(() => { load(); }, [load]);
+
   const saveRead = (ids: string[]) => {
     localStorage.setItem('readNotifications', JSON.stringify(ids));
     setReadIds(ids);
-  };
-
-  // Bitta bildirishnomani o'qilgan qilish
-  const markAsRead = (id: string) => {
-    hapticFeedback('light');
-    if (!readIds.includes(id)) {
-      saveRead([...readIds, id]);
-      window.dispatchEvent(new Event('notifications-updated'));
-    }
-  };
-
-  // Hammasini o'qilgan qilish
-  const markAllAsRead = () => {
-    hapticFeedback('medium');
-    const allIds = notifications.map((n) => n._id);
-    saveRead(allIds);
-    showToast.success(isUz ? 'Hammasi o\'qilgan' : 'Все прочитаны');
     window.dispatchEvent(new Event('notifications-updated'));
   };
 
-  // Holatni birlashtirish (o'qilgan/o'qilmagan)
-  const notificationsWithRead = useMemo(() => {
-    return notifications.map((n) => ({
-      ...n,
-      is_read: readIds.includes(n._id),
-    }));
-  }, [notifications, readIds]);
+  const markAsRead = (id: string) => {
+    if (readIds.includes(id)) return;
+    hapticFeedback('light');
+    saveRead([...readIds, id]);
+  };
 
-  const unreadCount = notificationsWithRead.filter((n) => !n.is_read).length;
+  const markUnread = (id: string) => {
+    hapticFeedback('light');
+    saveRead(readIds.filter((x) => x !== id));
+  };
 
-  const filtered = useMemo(() => {
-    if (filter === 'all') return notificationsWithRead;
-    if (filter === 'unread')
-      return notificationsWithRead.filter((n) => !n.is_read);
-    return notificationsWithRead.filter((n) => n.type === filter);
-  }, [notificationsWithRead, filter]);
+  const markAllAsRead = () => {
+    hapticFeedback('medium');
+    saveRead([...new Set([...readIds, ...notifications.map((n) => n._id)])]);
+    showToast.success(isUz ? "Hammasi o'qilgan" : 'Все прочитаны');
+  };
 
-  const counts = useMemo(
-    () => ({
-      all: notificationsWithRead.length,
-      unread: unreadCount,
-      info: notificationsWithRead.filter((n) => n.type === 'info').length,
-      section: notificationsWithRead.filter((n) => n.type === 'section').length,
-      event: notificationsWithRead.filter((n) => n.type === 'event').length,
-      gift: notificationsWithRead.filter((n) => n.type === 'gift').length,
-    }),
-    [notificationsWithRead, unreadCount]
+  const items = useMemo(
+    () => notifications
+      .map((n) => ({ ...n, is_read: readIds.includes(n._id), date: dateOf(n) }))
+      .sort((a, b) => (b.date?.getTime() || 0) - (a.date?.getTime() || 0)),
+    [notifications, readIds],
   );
 
-  const filterTabs: {
-    id: FilterType;
-    icon: any;
-    label_uz: string;
-    label_ru: string;
-    count: number;
-    color: string;
-  }[] = [
-    { id: 'all', icon: Bell, label_uz: 'Hammasi', label_ru: 'Все', count: counts.all, color: '#6b7280' },
-    { id: 'unread', icon: Inbox, label_uz: 'O\'qilmagan', label_ru: 'Непрочитанные', count: counts.unread, color: '#e30613' },
-    { id: 'section', icon: FileText, label_uz: 'Bo\'limlar', label_ru: 'Разделы', count: counts.section, color: '#e30613' },
-    { id: 'event', icon: Calendar, label_uz: 'Voqealar', label_ru: 'События', count: counts.event, color: '#f59e0b' },
-    { id: 'gift', icon: Gift, label_uz: 'Sovg\'alar', label_ru: 'Подарки', count: counts.gift, color: '#ec4899' },
-    { id: 'info', icon: Info, label_uz: 'Xabarlar', label_ru: 'Инфо', count: counts.info, color: '#3b82f6' },
+  const unreadCount = items.filter((n) => !n.is_read).length;
+
+  const counts = useMemo(() => ({
+    all: items.length,
+    unread: unreadCount,
+    section: items.filter((n) => n.type === 'section').length,
+    event: items.filter((n) => n.type === 'event').length,
+    gift: items.filter((n) => n.type === 'gift').length,
+    info: items.filter((n) => n.type === 'info').length,
+  }), [items, unreadCount]);
+
+  const filtered = useMemo(() => {
+    if (filter === 'all') return items;
+    if (filter === 'unread') return items.filter((n) => !n.is_read);
+    return items.filter((n) => n.type === filter);
+  }, [items, filter]);
+
+  const grouped = useMemo(() => {
+    const order: Group[] = ['today', 'yesterday', 'week', 'older'];
+    return order
+      .map((g) => ({ g, list: filtered.filter((n) => groupOf(n.date) === g) }))
+      .filter((x) => x.list.length);
+  }, [filtered]);
+
+  const groupTitle: Record<Group, string> = {
+    today: isUz ? 'Bugun' : 'Сегодня',
+    yesterday: isUz ? 'Kecha' : 'Вчера',
+    week: isUz ? 'Shu hafta' : 'На этой неделе',
+    older: isUz ? 'Oldinroq' : 'Ранее',
+  };
+
+  const filterTabs: { id: FilterType; icon: LucideIcon; uz: string; ru: string; color: string }[] = [
+    { id: 'all', icon: Bell, uz: 'Hammasi', ru: 'Все', color: '#e30613' },
+    { id: 'unread', icon: Inbox, uz: "O'qilmagan", ru: 'Непрочитанные', color: '#e30613' },
+    { id: 'section', icon: FileText, uz: "Bo'limlar", ru: 'Разделы', color: '#e30613' },
+    { id: 'event', icon: Calendar, uz: 'Voqealar', ru: 'События', color: '#f59e0b' },
+    { id: 'gift', icon: Gift, uz: "Sovg'alar", ru: 'Подарки', color: '#ec4899' },
+    { id: 'info', icon: Info, uz: 'Xabarlar', ru: 'Инфо', color: '#3b82f6' },
   ];
 
+  const onDragEnd = (id: string, isRead: boolean) => (_: unknown, info: PanInfo) => {
+    if (info.offset.x <= 80) return;
+    if (isRead) markUnread(id);
+    else markAsRead(id);
+  };
+
+  const headerRight = (
+    <div className="flex items-center gap-1.5">
+      {unreadCount > 0 && (
+        <button onClick={markAllAsRead} className="on-red-btn press flex h-10 items-center gap-1 rounded-full px-3 text-[11px] font-bold">
+          <CheckCheck className="h-3.5 w-3.5" /> {isUz ? 'Hammasi' : 'Все'}
+        </button>
+      )}
+      <button onClick={() => { hapticFeedback('light'); load(true); }}
+        className="on-red-btn press flex h-10 w-10 items-center justify-center rounded-full" aria-label="Refresh">
+        <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+      </button>
+    </div>
+  );
+
+  const title = isUz ? 'Bildirishnomalar' : 'Уведомления';
+
+  // ---------- Yuklanmoqda ----------
   if (loading) {
     return (
-      <div className="min-h-dvh pb-10">
-        <PageHeader title={isUz ? 'Bildirishnomalar' : 'Уведомления'} back />
-        <div className="relative z-10 px-4 -mt-5 space-y-2">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="skeleton h-20" />
-          ))}
+      <div className="min-h-dvh pb-32">
+        <PageHeader title={title} back />
+        <div className="relative z-10 -mt-5 space-y-2 px-4">
+          <div className="skeleton h-10 rounded-full" />
+          {[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-20" />)}
         </div>
       </div>
     );
   }
 
-  if (notificationsWithRead.length === 0) {
-    return (
-      <div className="min-h-dvh pb-10">
-        <PageHeader title={isUz ? 'Bildirishnomalar' : 'Уведомления'} back />
-        <motion.div
-          initial={{ y: 12, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          className="relative z-10 px-4 -mt-5"
-        >
-          <div className="card p-10 text-center">
-            <motion.div
-              animate={{ y: [0, -6, 0] }}
-              transition={{ duration: 2, repeat: Infinity }}
-            >
-              <BellOff
-                className="w-16 h-16 mx-auto mb-4"
-                style={{ color: 'var(--text-muted)' }}
-              />
-            </motion.div>
-            <h3
-              className="text-[16px] font-extrabold mb-2"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              {isUz ? 'Bildirishnomalar yo\'q' : 'Нет уведомлений'}
-            </h3>
-            <p
-              className="text-[13px] mb-5"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              {isUz
-                ? 'Yangi xabarlar shu yerda ko\'rinadi'
-                : 'Новые сообщения появятся здесь'}
-            </p>
-            <button
-              onClick={() => {
-                hapticFeedback('light');
-                navigate('/');
-              }}
-              className="btn-primary"
-              style={{
-                display: 'inline-flex',
-                width: 'auto',
-                padding: '.7rem 1.4rem',
-              }}
-            >
-              {isUz ? 'Bosh sahifaga' : 'На главную'}
-            </button>
-          </div>
-        </motion.div>
-      </div>
-    );
-  }
-
   return (
-    <div className="min-h-dvh pb-10">
+    <div className="min-h-dvh pb-32">
       <PageHeader
-        title={isUz ? 'Bildirishnomalar' : 'Уведомления'}
-        subtitle={
-          unreadCount > 0
-            ? `${unreadCount} ${isUz ? 'yangi' : 'новых'}`
-            : undefined
-        }
+        title={title}
+        subtitle={unreadCount > 0 ? `${unreadCount} ${isUz ? 'ta yangi' : 'новых'}` : isUz ? 'Hammasi o‘qilgan' : 'Всё прочитано'}
         back
-        right={
-          <div className="flex items-center gap-1.5">
-            {unreadCount > 0 && (
-              <button
-                onClick={markAllAsRead}
-                className="on-red-btn press px-3 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1"
-              >
-                <CheckCheck className="w-3.5 h-3.5" />
-                {isUz ? 'Hammasi' : 'Все'}
-              </button>
-            )}
-            <button
-              onClick={() => {
-                hapticFeedback('light');
-                setShowFilters(!showFilters);
-              }}
-              className="on-red-btn press w-8 h-8 rounded-full flex items-center justify-center"
-              aria-label="Filters"
-            >
-              <Filter className="w-4 h-4" />
-            </button>
-          </div>
-        }
+        right={items.length ? headerRight : undefined}
       />
 
       <motion.main
         initial={{ y: 12, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ duration: 0.3 }}
-        className="relative z-10 px-4 -mt-5 space-y-2"
+        className="relative z-10 -mt-5 space-y-3 px-4"
       >
-        <AnimatePresence>
-          {showFilters && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="overflow-hidden"
-            >
-              <div className="flex gap-1.5 overflow-x-auto scrollbar-hide pb-1">
-                {filterTabs.map(
-                  ({ id, icon: Icon, label_uz, label_ru, count, color }) => {
-                    const active = filter === id;
-                    return (
-                      <button
-                        key={id}
-                        onClick={() => {
-                          hapticFeedback('light');
-                          setFilter(id);
-                        }}
-                        className="flex-shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full transition-all border"
-                        style={{
-                          background: active
-                            ? `${color}15`
-                            : 'var(--bg-card)',
-                          borderColor: active ? color : 'transparent',
-                          borderWidth: '1.5px',
-                        }}
-                      >
-                        <Icon
-                          className="w-3.5 h-3.5 flex-shrink-0"
-                          style={{
-                            color: active ? color : 'var(--text-muted)',
-                          }}
-                        />
-                        <span
-                          className="text-[11px] font-bold whitespace-nowrap"
-                          style={{
-                            color: active ? color : 'var(--text-primary)',
-                          }}
-                        >
-                          {isUz ? label_uz : label_ru}
-                        </span>
-                        {count > 0 && (
-                          <span
-                            className="text-[9px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center"
-                            style={{
-                              background: active
-                                ? color
-                                : 'var(--bg-secondary)',
-                              color: active ? '#fff' : 'var(--text-muted)',
-                            }}
-                          >
-                            {count}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  }
-                )}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {/* So'rovnoma kutayotgan bo'lsa — yuqorida mahkamlangan */}
+        <AdaptationHomeCard />
 
-        {filtered.length === 0 ? (
+        {items.length === 0 ? (
           <div className="card p-10 text-center">
-            <Inbox
-              className="w-12 h-12 mx-auto mb-3"
-              style={{ color: 'var(--text-muted)' }}
-            />
-            <p
-              className="text-[14px]"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              {isUz
-                ? 'Bu turdagi bildirishnomalar yo\'q'
-                : 'Уведомлений этого типа нет'}
+            <motion.div animate={{ y: [0, -6, 0] }} transition={{ duration: 2, repeat: Infinity }}>
+              <BellOff className="mx-auto mb-4 h-16 w-16" style={{ color: 'var(--text-muted)' }} />
+            </motion.div>
+            <h3 className="mb-2 text-[16px] font-extrabold" style={{ color: 'var(--text-primary)' }}>
+              {isUz ? "Bildirishnomalar yo'q" : 'Нет уведомлений'}
+            </h3>
+            <p className="mb-5 text-[13px]" style={{ color: 'var(--text-secondary)' }}>
+              {isUz ? "Yangi xabarlar shu yerda ko'rinadi" : 'Новые сообщения появятся здесь'}
             </p>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            <AnimatePresence mode="popLayout">
-              {filtered.map((notif, i) => {
-                const Icon = iconMap[notif.type] || Info;
-                const color = colorMap[notif.type] || '#6b7280';
-                const title = isUz ? notif.title_uz : notif.title_ru;
-                const message = isUz ? notif.message_uz : notif.message_ru;
-
-                return (
-                  <motion.div
-                    key={notif._id}
-                    layout
-                    initial={{ y: 10, opacity: 0 }}
-                    animate={{ y: 0, opacity: 1 }}
-                    exit={{ x: -100, opacity: 0 }}
-                    transition={{ delay: Math.min(i, 6) * 0.03 }}
-                    className="card w-full flex items-start gap-3 p-3.5 text-left relative overflow-hidden"
-                    style={{
-                      background: notif.is_read
-                        ? 'var(--bg-card)'
-                        : 'var(--red-soft)',
-                    }}
-                  >
-                    {/* O'qilmagan chizig'i */}
-                    {!notif.is_read && (
-                      <div
-                        className="absolute top-0 left-0 w-1 h-full"
-                        style={{ background: '#e30613' }}
-                      />
-                    )}
-
-                    {/* Asosiy kontent (bosilganda o'qilgan bo'ladi) */}
-                    <button
-                      onClick={() => {
-                        markAsRead(notif._id);
-                        if (notif.link) {
-                          hapticFeedback('medium');
-                          window.open(notif.link, '_blank');
-                        } else {
-                          hapticFeedback('medium');
-                        }
-                      }}
-                      className="flex-1 flex items-start gap-3 min-w-0 text-left"
-                    >
-                      <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-                        style={{ background: `${color}18` }}
-                      >
-                        <Icon className="w-5 h-5" style={{ color }} />
-                      </div>
-
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-0.5">
-                          <h4
-                            className="text-[13px] font-bold truncate"
-                            style={{ color: 'var(--text-primary)' }}
-                          >
-                            {title}
-                          </h4>
-                          {!notif.is_read && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-mobiuz-600 flex-shrink-0" />
-                          )}
-                        </div>
-                        <p
-                          className="text-[12px] line-clamp-2 leading-snug"
-                          style={{ color: 'var(--text-secondary)' }}
-                        >
-                          {message}
-                        </p>
-                        {notif.publishedAt && (
-                          <p
-                            className="text-[10px] mt-1 font-medium"
-                            style={{ color: 'var(--text-muted)' }}
-                          >
-                            {new Date(notif.publishedAt).toLocaleDateString(
-                              isUz ? 'uz-UZ' : 'ru-RU',
-                              {
-                                day: '2-digit',
-                                month: 'short',
-                                year: 'numeric',
-                              }
-                            )}
-                          </p>
-                        )}
-                      </div>
-
-                      {notif.link && (
-                        <ChevronRight
-                          className="w-4 h-4 flex-shrink-0 mt-2"
-                          style={{ color: 'var(--text-muted)' }}
-                        />
-                      )}
-                    </button>
-
-                    {/* O'qilgan qilish tugmasi (Check) */}
-                    {!notif.is_read && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          markAsRead(notif._id);
-                        }}
-                        title={isUz ? "O'qilgan qilish" : 'Отметить прочитанным'}
-                        className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-green-500 hover:bg-green-500/20 active:scale-95 transition-all mt-1"
-                      >
-                        <Check className="w-4 h-4" />
-                      </button>
-                    )}
-                  </motion.div>
-                );
-              })}
-            </AnimatePresence>
-          </div>
-        )}
-
-        {/* Pastki tugmalar */}
-        {notificationsWithRead.length > 0 && (
-          <div className="flex gap-2 pt-2">
-            {unreadCount > 0 && (
-              <button
-                onClick={markAllAsRead}
-                className="card press flex-1 flex items-center justify-center gap-1.5 p-2.5 text-[12px] font-bold"
-                style={{ color: '#10b981' }}
-              >
-                <CheckCheck className="w-3.5 h-3.5" />
-                {isUz ? 'Hammasini o\'qilgan' : 'Все прочитаны'}
-              </button>
-            )}
-            <button
-              onClick={loadNotifications}
-              className="card press flex-1 flex items-center justify-center gap-1.5 p-2.5 text-[12px] font-bold"
-              style={{ color: '#3b82f6' }}
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              {isUz ? 'Yangilash' : 'Обновить'}
+            <button onClick={() => { hapticFeedback('light'); navigate('/'); }}
+              className="rounded-xl px-5 py-3 text-sm font-bold text-white" style={{ background: GRAD }}>
+              {isUz ? 'Bosh sahifaga' : 'На главную'}
             </button>
           </div>
+        ) : (
+          <>
+            {/* ---------- Filtr ---------- */}
+            <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 scrollbar-hide">
+              {filterTabs.filter((f) => f.id === 'all' || f.id === 'unread' || counts[f.id] > 0).map(({ id, icon: Icon, uz, ru, color }) => {
+                const active = filter === id;
+                return (
+                  <button key={id} onClick={() => { hapticFeedback('light'); setFilter(id); }}
+                    className="flex flex-shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-bold transition"
+                    style={{
+                      background: active ? (id === 'all' || id === 'unread' ? GRAD : color) : 'var(--bg-card)',
+                      color: active ? '#fff' : 'var(--text-secondary)',
+                    }}>
+                    <Icon className="h-3.5 w-3.5" /> {isUz ? uz : ru}
+                    <span className="rounded-full px-1.5 text-[10px]"
+                      style={{ background: active ? 'rgba(255,255,255,.25)' : 'var(--bg-secondary)' }}>
+                      {counts[id]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <p className="px-1 text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
+              {isUz ? "O'ngga suring — o'qilgan / o'qilmagan" : 'Смахните вправо — прочитано / непрочитано'}
+            </p>
+
+            {filtered.length === 0 ? (
+              <div className="card p-10 text-center">
+                <CheckCheck className="mx-auto mb-3 h-12 w-12 text-green-500" />
+                <p className="text-[14px]" style={{ color: 'var(--text-secondary)' }}>
+                  {filter === 'unread'
+                    ? (isUz ? "Hammasi o'qilgan 🎉" : 'Всё прочитано 🎉')
+                    : (isUz ? "Bu turdagi bildirishnomalar yo'q" : 'Уведомлений этого типа нет')}
+                </p>
+              </div>
+            ) : (
+              grouped.map(({ g, list }) => (
+                <section key={g} className="space-y-2">
+                  <h3 className="px-1 pt-1 text-[11px] font-extrabold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                    {groupTitle[g]}
+                  </h3>
+
+                  {list.map((n, i) => {
+                    const Icon = iconMap[n.type] || Info;
+                    const color = colorMap[n.type] || '#6b7280';
+                    const nTitle = isUz ? n.title_uz : n.title_ru;
+                    const message = isUz ? n.message_uz : n.message_ru;
+                    const open = openId === n._id;
+
+                    return (
+                      <div key={n._id} className="relative">
+                        {/* Surish ostidagi fon */}
+                        <div className="absolute inset-0 flex items-center rounded-[18px] pl-5 text-white"
+                          style={{ background: n.is_read ? '#6b7280' : '#10b981' }}>
+                          {n.is_read ? <Inbox className="h-5 w-5" /> : <Check className="h-5 w-5" />}
+                        </div>
+
+                        <motion.div
+                          initial={{ y: 10, opacity: 0 }}
+                          animate={{ y: 0, opacity: 1 }}
+                          transition={{ delay: Math.min(i, 6) * 0.03 }}
+                          drag="x"
+                          dragConstraints={{ left: 0, right: 0 }}
+                          dragElastic={{ left: 0, right: 0.5 }}
+                          onDragEnd={onDragEnd(n._id, n.is_read)}
+                          className="card relative touch-pan-y overflow-hidden"
+                          style={{ background: n.is_read ? 'var(--bg-card)' : 'var(--red-soft)' }}
+                        >
+                          {!n.is_read && <div className="absolute left-0 top-0 h-full w-1" style={{ background: '#e30613' }} />}
+
+                          <button
+                            onClick={() => {
+                              hapticFeedback('light');
+                              markAsRead(n._id);
+                              setOpenId(open ? null : n._id);
+                            }}
+                            className="flex w-full items-start gap-3 p-3.5 text-left"
+                          >
+                            <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl" style={{ background: `${color}18` }}>
+                              <Icon className="h-5 w-5" style={{ color }} />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="mb-0.5 flex items-center gap-2">
+                                <h4 className="truncate text-[13px] font-bold" style={{ color: 'var(--text-primary)' }}>{nTitle}</h4>
+                                {!n.is_read && <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-mobiuz-600" />}
+                              </div>
+                              <p className={`text-[12px] leading-snug ${open ? '' : 'line-clamp-2'}`} style={{ color: 'var(--text-secondary)' }}>
+                                {message}
+                              </p>
+                              <p className="mt-1 text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>{relTime(n.date, isUz)}</p>
+                            </div>
+                            <motion.div animate={{ rotate: open ? 180 : 0 }} className="mt-2">
+                              <ChevronDown className="h-4 w-4 flex-shrink-0" style={{ color: 'var(--text-muted)' }} />
+                            </motion.div>
+                          </button>
+
+                          <AnimatePresence initial={false}>
+                            {open && (
+                              <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }}
+                                exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+                                <div className="flex gap-2 px-3.5 pb-3.5">
+                                  {n.link && (
+                                    <button onClick={() => { hapticFeedback('medium'); openLink(n.link!); }}
+                                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2.5 text-[12px] font-bold text-white"
+                                      style={{ background: GRAD }}>
+                                      <ExternalLink className="h-3.5 w-3.5" /> {isUz ? 'Ochish' : 'Открыть'}
+                                    </button>
+                                  )}
+                                  <button onClick={() => (n.is_read ? markUnread(n._id) : markAsRead(n._id))}
+                                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2.5 text-[12px] font-bold"
+                                    style={{ background: 'var(--bg-secondary)', color: 'var(--text-secondary)' }}>
+                                    {n.is_read ? <Inbox className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
+                                    {n.is_read ? (isUz ? "O'qilmagan qilish" : 'Не прочитано') : (isUz ? "O'qilgan" : 'Прочитано')}
+                                  </button>
+                                </div>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        </motion.div>
+                      </div>
+                    );
+                  })}
+                </section>
+              ))
+            )}
+          </>
         )}
       </motion.main>
     </div>

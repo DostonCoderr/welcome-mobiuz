@@ -12,22 +12,21 @@ import HelpPage from './pages/HelpPage';
 import NewsPage from './pages/NewsPage';
 import BottomNav from './components/layout/BottomNav';
 import Snowfall from './components/ui/Snowfall';
+import AdaptationSurveysPage from './pages/AdaptationSurveysPage';
+import AdaptationSurveyRespondPage from './pages/AdaptationSurveyRespondPage';
 import { useThemeStore } from './store/themeStore';
-import {
-  getEmployeeByTelegramId,
-  getEmployeeByDocumentId,
-  type Employee,
-} from './services/api';
+import { createSession, type Employee } from './services/api';
 
 const BOT_USERNAME = 'mobiuz_welcome_bot';
 
 // ==================== AUTH CHECK ====================
+// localStorage faqat ko'rsatish uchun kesh. Haqiqiy ruxsat serverdan keladi.
 const saveEmployee = (e: Employee) => {
   localStorage.setItem(
     'employee',
     JSON.stringify({
       _id: e._id,
-      documentId: e._id, // Mongo'da documentId = _id
+      documentId: e._id,
       department: e.department || null,
       position: e.position || null,
     })
@@ -35,58 +34,13 @@ const saveEmployee = (e: Employee) => {
 };
 
 const checkAuth = async (): Promise<boolean> => {
-  // 1. Token orqali (Bot bergan havola)
-  const token = new URLSearchParams(window.location.search).get('token');
-  if (token) {
-    try {
-      const [documentId] = atob(token).split(':');
-      const emp = await getEmployeeByDocumentId(documentId);
-      if (emp) {
-        saveEmployee(emp);
-        window.history.replaceState({}, '', window.location.pathname);
-        return true;
-      }
-    } catch (e) {
-      console.error('❌ Token xatosi:', e);
-    }
+  const emp = await createSession(); // Telegram initData -> server HMAC tekshiruvi
+  if (emp) {
+    saveEmployee(emp);
+    return true;
   }
-
-  // 2. Telegram ID orqali (ENG ISHONCHLI USUL)
-  const tgUser = window.Telegram?.WebApp?.initDataUnsafe?.user;
-  console.log('Telegram user:', tgUser); // Tekshirish uchun
-  
-  if (tgUser) {
-    const emp = await getEmployeeByTelegramId(String(tgUser.id));
-    if (emp) {
-      saveEmployee(emp);
-      return true;
-    }
-  }
-
-  // 3. LocalStorage orqali
-  try {
-    const stored = JSON.parse(localStorage.getItem('employee') || 'null');
-    if (stored?.documentId) {
-      const emp = await getEmployeeByDocumentId(stored.documentId);
-      if (emp) {
-        saveEmployee(emp);
-        return true;
-      }
-      console.warn('⚠️ Xodim bazada topilmadi, localStorage tozalanadi');
-      localStorage.removeItem('employee');
-      return false;
-    }
-  } catch (e) {
-    // ⚡ TARMOQ XATOSI (masalan, ofis Wi-Fi 443-portni bloklasa)
-    // Bu holda localStorage dagi ma'lumotni O'CHIRMAYMIZ!
-    console.warn('⚠️ Tarmoq xatosi, localStorage saqlanadi:', e);
-    const stored = JSON.parse(localStorage.getItem('employee') || 'null');
-    if (stored?._id) {
-      return true; // Tarmoq xatosida ham tizimda qoldiramiz
-    }
-  }
-
   localStorage.removeItem('employee');
+  sessionStorage.removeItem('web_session');
   return false;
 };
 
@@ -199,6 +153,8 @@ function App() {
             <Route path="/feedback" element={<FeedbackPage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
+            <Route path="/adaptation-surveys" element={<AdaptationSurveysPage />} />
+            <Route path="/adaptation-surveys/:id" element={<AdaptationSurveyRespondPage />} />
             <Route path="/help" element={<HelpPage />} />
           </Route>
         </Route>

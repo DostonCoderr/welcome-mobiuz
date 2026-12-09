@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import gsap from 'gsap';
 import {
   Users, Building2, Briefcase, FileText, Image as ImageIcon, MessageSquare, Bell, Settings,
   LayoutDashboard, LogOut, Menu, X, ShieldCheck, Search, PanelLeftClose,
-  PanelLeftOpen, RefreshCw, Send, Globe, type LucideIcon,
+  PanelLeftOpen, RefreshCw, Send, Globe, ClipboardList, Sun,
+  Moon, type LucideIcon,
 } from 'lucide-react';
 import Aurora from './Aurora';
 import Snowfall from './Snowfall';
@@ -13,6 +14,7 @@ import CommandPalette, { type Command } from './CommandPalette';
 import NotificationBell from './NotificationBell';
 import { useNow } from '../hooks/useNow';
 import { formatTime, formatUzDate } from '../utils/format';
+import { useTheme } from '../hooks/useTheme';
 import { useT } from '../hooks/useT';
 
 interface NavItem {
@@ -73,6 +75,12 @@ export default function Layout({ onLogout }: LayoutProps) {
   const location = useLocation();
   const asideRef = useRef<HTMLElement>(null);
   const { t, lang, setLang } = useT();
+  const {
+  theme,
+  toggleTheme,
+  transitionFrom,
+  transitionKey,
+} = useTheme();
 
   // ⚡ Dinamik menyular
   const NAV_GROUPS: { title: string; items: NavItem[] }[] = useMemo(() => [
@@ -96,6 +104,17 @@ export default function Layout({ onLogout }: LayoutProps) {
       items: [
         { path: '/sections', icon: FileText, label: t.nav.items.sections.label, desc: t.nav.items.sections.desc },
         { path: '/banners', icon: ImageIcon, label: t.nav.items.banners.label, desc: t.nav.items.banners.desc },
+      ],
+    },
+    {
+      title: t.nav.groups.surveys,
+      items: [
+        {
+          path: '/adaptation-survey',
+          icon: ClipboardList,
+          label: t.nav.items.adaptationSurvey.label,
+          desc: t.nav.items.adaptationSurvey.desc,
+        },
       ],
     },
     {
@@ -157,7 +176,7 @@ export default function Layout({ onLogout }: LayoutProps) {
     // Localstorage tozalash
     localStorage.removeItem('admin_token');
     localStorage.removeItem('admin_user');
-    
+
     // Holatni yangilash va login sahifasiga o'tish
     onLogout?.();
     navigate('/login', { replace: true });
@@ -254,7 +273,24 @@ export default function Layout({ onLogout }: LayoutProps) {
   );
 
   return (
-    <div className="relative flex h-screen overflow-hidden">
+    <div className="admin-layout relative flex h-screen overflow-hidden" data-theme={theme}>
+      <style>{`
+        .admin-layout { background: var(--bg); color: var(--text); transition: background-color .45s ease, color .45s ease; }
+        .admin-layout .admin-sidebar { background: var(--sidebar-bg); color: var(--text); border-color: var(--line); }
+        .admin-layout .admin-header { background: var(--header-bg); border-color: var(--line); }
+        .admin-layout .theme-muted { color: var(--text-secondary); }
+        .admin-layout .theme-subtle { color: var(--text-muted); }
+        .admin-layout .theme-control { border-color: var(--line); background: var(--panel); color: var(--text); }
+        .admin-layout .theme-control:hover { background: var(--panel-hover); }
+        .admin-layout .nav-active-label, .admin-layout .nav-active-label * { color: #fff !important; }
+        .admin-layout .nav-inactive { color: var(--text-secondary); }
+        .admin-layout .nav-inactive:hover { color: var(--text); background: var(--panel-hover); }
+        .theme-wipe { position: fixed; inset: 0; z-index: 10000; pointer-events: none; transform-origin: top; animation: themeWipe .85s cubic-bezier(.7,0,.2,1) forwards; }
+        .theme-wipe-dark { background: #08090d; }
+        .theme-wipe-light { background: #f4f6fa; }
+        @keyframes themeWipe { 0% { transform: scaleY(1); } 100% { transform: scaleY(0); } }
+        @media (prefers-reduced-motion: reduce) { .theme-wipe { animation-duration: .01ms; } }
+      `}</style>
       <Aurora />
       <Snowfall />
       <div className="bg-grid pointer-events-none fixed inset-0 z-0" />
@@ -275,8 +311,8 @@ export default function Layout({ onLogout }: LayoutProps) {
       {/* ================= SIDEBAR ================= */}
       <aside
         ref={asideRef}
-        style={{ '--sbw': collapsed ? '92px' : '288px' } as CSSProperties}
-        className={`fixed inset-y-0 left-0 z-50 flex w-[288px] flex-col border-r border-white/[0.07] bg-[#090a0d]/90 backdrop-blur-2xl transition-[width,transform] duration-300 lg:static lg:w-[var(--sbw)] lg:translate-x-0 ${mobileOpen ? 'translate-x-0' : '-translate-x-full'
+        style={{ backgroundColor: 'var(--sidebar-bg)', color: 'var(--text)', borderColor: 'var(--line)' }}
+        className={`admin-sidebar fixed inset-y-0 left-0 z-50 flex w-[288px] flex-col border-r border-white/[0.07] bg-[#090a0d]/90 backdrop-blur-2xl transition-[width,transform] duration-300 lg:static lg:w-[var(--sbw)] lg:translate-x-0 ${mobileOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
       >
         {/* Logo */}
@@ -325,7 +361,7 @@ export default function Layout({ onLogout }: LayoutProps) {
                         <div
                           data-nav
                           className={`relative flex items-center gap-3 rounded-2xl px-3.5 py-3 text-sm font-bold transition-colors ${collapsed ? 'lg:justify-center lg:px-0' : ''
-                            } ${isActive ? 'text-white' : 'text-zinc-400 hover:bg-white/5 hover:text-white'}`}
+                            } ${isActive ? 'nav-active-label text-white' : 'nav-inactive'}`}
                         >
                           {isActive && (
                             <motion.span
@@ -398,7 +434,7 @@ export default function Layout({ onLogout }: LayoutProps) {
 
       {/* ================= ASOSIY QISM ================= */}
       <div className="relative z-10 flex min-w-0 flex-1 flex-col">
-        <header className="relative z-50 flex items-center justify-between gap-3 border-b border-white/[0.07] bg-[#07080b]/60 px-4 py-3.5 backdrop-blur-xl md:px-8">
+        <header className="admin-header relative z-50 flex items-center justify-between gap-3 border-b px-4 py-3.5 backdrop-blur-xl md:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button
               onClick={() => setMobileOpen(true)}
@@ -431,6 +467,21 @@ export default function Layout({ onLogout }: LayoutProps) {
               <span className="kbd ml-2">Ctrl K</span>
             </button>
             <TopClock />
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="flex items-center justify-center rounded-xl border border-white/10 bg-white/5 p-2.5 text-white transition hover:bg-white/10"
+              title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+              aria-label="Toggle theme"
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-[18px] w-[18px]" />
+              ) : (
+                <Moon className="h-[18px] w-[18px]" />
+              )}
+            </button>
+
             <button
               onClick={() => setLang(lang === 'uz' ? 'ru' : 'uz')}
               className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-xs font-bold text-white transition hover:bg-white/10"
@@ -455,6 +506,10 @@ export default function Layout({ onLogout }: LayoutProps) {
           </motion.div>
         </main>
       </div>
+
+      {transitionFrom && (
+        <div key={transitionKey} className={`theme-wipe theme-wipe-${transitionFrom}`} aria-hidden="true" />
+      )}
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
     </div>
