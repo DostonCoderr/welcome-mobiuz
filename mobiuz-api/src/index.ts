@@ -295,7 +295,19 @@ app.use('/api/employees/verify', botAuth, rateLimit({
 // ==================== UPLOAD ====================
 const uploadsDir = path.join(__dirname, '../uploads');
 if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
-app.use('/uploads', express.static(uploadsDir)); // <img> uchun ochiq, nomlar tasodifiy
+
+// Faqat rasm beriladi: html/svg/js/php va boshqa har qanday fayl 404.
+// nosniff + sandbox CSP: rasm deb nomlangan polyglot fayl ham brauzerda skript sifatida bajarilmaydi.
+const IMG_PATH = /^\/[^/]+\.(jpe?g|png|webp|gif)$/i;
+app.use('/uploads', (req: Request, res: Response, next: NextFunction) => {
+  if (!['GET', 'HEAD'].includes(req.method) || !IMG_PATH.test(req.path)) {
+    return res.status(404).end();
+  }
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; sandbox");
+  res.setHeader('Content-Disposition', 'inline');
+  next();
+}, express.static(uploadsDir, { dotfiles: 'deny', index: false, redirect: false }));
 
 const IMG_EXT = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
 const upload = multer({
@@ -351,5 +363,8 @@ mongoose.connect(process.env.MONGODB_URI!)
   })
   .catch((e) => console.error('❌ MongoDB xatosi:', e.message));
 
-const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`🚀 API ishga tushdi: http://localhost:${PORT}`));
+// Faqat lokal tarmoqda tinglaydi: tashqaridan faqat nginx (443) orqali kiriladi.
+// Boshqa manzil kerak bo'lsa .env: HOST=0.0.0.0
+const PORT = Number(process.env.PORT) || 5000;
+const HOST = process.env.HOST || '127.0.0.1';
+app.listen(PORT, HOST, () => console.log(`🚀 API ishga tushdi: http://${HOST}:${PORT}`));
